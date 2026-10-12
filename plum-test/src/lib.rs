@@ -1,6 +1,8 @@
 //! Plum's test harness library: loading carts, running, hashing and dumping the picture, for the
 //! headless runner, the `plum-test` CLI and the integration tests.
 
+pub mod cpm;
+
 use plum_core::Genesis;
 use plum_core::cart::{Cart, Format, Region};
 use std::io::Read;
@@ -22,6 +24,11 @@ fn env_dir(var: &str, required: bool) -> Option<PathBuf> {
             None
         }
     }
+}
+
+/// `PLUM_TESTS_REQUIRED=1`: missing test data is a failure, not a skip (CI).
+pub fn tests_required() -> bool {
+    std::env::var("PLUM_TESTS_REQUIRED").as_deref() == Ok("1")
 }
 
 /// The test directory (`PLUM_TESTS_DIR`, filled by `scripts/fetch-tests.ps1`).

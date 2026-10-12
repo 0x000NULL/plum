@@ -4,6 +4,9 @@
   (which CI runs).
 
   - SingleStepTests/m68000 (MIT) at scripts/sst-pin.txt -> $PLUM_TESTS_DIR/m68000 (132 MB)
+  - SingleStepTests/z80 (MIT) at scripts/z80-sst-pin.txt -> $PLUM_TESTS_DIR/z80 (1.3 GB unpacked)
+  - zexdoc.com / zexall.com (Frank D. Cringle, GPL-2.0) from agn453/ZEXALL at a pinned commit,
+    SHA-256 checked -> $PLUM_TESTS_DIR/zex
 
 .PARAMETER TestsDir
   Defaults to $env:PLUM_TESTS_DIR, else <repo>/tools/tests.
@@ -33,6 +36,39 @@ if ((git -C $sstDir rev-parse -q --verify HEAD 2>$null) -ne $sst) {
     Write-Host "m68000 SST: $sst"
 } else {
     Write-Host 'm68000 SST: cached'
+}
+
+$z80sst = (Get-Content (Join-Path $root 'scripts/z80-sst-pin.txt') -TotalCount 1).Trim()
+$z80Dir = Join-Path $TestsDir 'z80'
+if (-not (Test-Path (Join-Path $z80Dir '.git'))) {
+    git init -q $z80Dir
+    git -C $z80Dir remote add origin https://github.com/SingleStepTests/z80.git
+}
+if ((git -C $z80Dir rev-parse -q --verify HEAD 2>$null) -ne $z80sst) {
+    git -C $z80Dir fetch -q --depth 1 origin $z80sst
+    git -C $z80Dir checkout -q --detach FETCH_HEAD
+    Write-Host "z80 SST: $z80sst"
+} else {
+    Write-Host 'z80 SST: cached'
+}
+
+$zexCommit = '8f71d418bae69a476a5a0e5c6e122c8801b8d9f4'
+$zexDir = Join-Path $TestsDir 'zex'
+New-Item -ItemType Directory -Force $zexDir | Out-Null
+$zex = @{
+    'zexdoc.com' = '34923a7ed82285d3038b2d54bd64899e12173eebb61f9d07b4fc72e78af2ae8f'
+    'zexall.com' = '6e2da55147a04f28d303d5da6a1e6b771557ac244653590a0f24a2d39c8537e8'
+}
+foreach ($name in $zex.Keys) {
+    $p = Join-Path $zexDir $name
+    if ((Test-Path $p) -and ((Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant() -eq $zex[$name])) {
+        Write-Host "${name}: cached"
+        continue
+    }
+    Invoke-WebRequest -Uri "https://raw.githubusercontent.com/agn453/ZEXALL/$zexCommit/$name" -OutFile $p -UseBasicParsing
+    $got = (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($got -ne $zex[$name]) { Remove-Item $p; throw "${name}: checksum mismatch ($got)" }
+    Write-Host "${name}: $zexCommit"
 }
 
 Write-Host ""

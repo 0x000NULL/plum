@@ -1,19 +1,27 @@
-//! The Genesis as the 68000 sees it: the memory map (Genesis Software Manual, "Memory map"), the
-//! master clock and the I/O registers. Implements the 68000's [`Bus`].
+//! The Genesis around its CPUs: the 68000's memory map (Genesis Software Manual, "Memory map"),
+//! the Z80's (its RAM, the bank register and the window onto the 68000's bus), the master clock,
+//! the I/O registers, the bus arbitration between the two CPUs and VDP DMA. Implements the
+//! 68000's [`Bus`] and the Z80's [`Z80Bus`].
 
 use crate::cart::{Cart, Region};
 use crate::cpu::m68k::Bus;
-use crate::vdp::Vdp;
+use crate::cpu::z80::Z80Bus;
+use crate::vdp::{DmaRequest, Vdp};
 
-/// Master clock (53.693175 MHz NTSC, 53.203424 MHz PAL) per 68000 clock.
+/// Master clocks (53.693175 MHz NTSC, 53.203424 MHz PAL) per 68000 clock.
 pub const M68K_DIVIDER: u64 = 7;
+/// Master clocks per Z80 clock.
+pub const Z80_DIVIDER: u64 = 15;
 /// Master clocks per scanline.
 pub const LINE_CLOCKS: u64 = 3420;
 /// Scanlines per frame.
 pub const LINES_NTSC: u32 = 262;
 pub const LINES_PAL: u32 = 313;
+/// Where in a line (master clocks from its start) the active display ends: H-blank, the
+/// H-interrupt.
+pub const HBLANK_AT: u64 = 2650;
 
-/// Everything but the 68000.
+/// Everything but the CPUs.
 pub struct System {
     pub cart: Cart,
     /// 64 KB of 68000 work RAM at $FF0000 (mirrored from $E00000).
@@ -24,9 +32,15 @@ pub struct System {
     pub region: Region,
     /// Master clocks since power-on.
     pub clock: u64,
+    /// The clock at the start of the current frame's line 0.
+    pub frame_start: u64,
     /// Z80 bus request (written to $A11100) and reset (written to $A11200, low = held).
     pub z80_busreq: bool,
     pub z80_reset: bool,
+    /// The Z80 left reset since the last step: it restarts from 0.
+    pub z80_reset_released: bool,
+    /// The Z80's window onto the 68000's bus: address bits 23-15.
+    pub z80_bank: u32,
     /// TMSS: the last long written to $A14000.
     pub tmss: u32,
     /// The pads' buttons, active-high (see `Genesis::set_buttons`).
@@ -45,13 +59,20 @@ impl System {
             vdp: Vdp::new(region.pal()),
             region,
             clock: 0,
+            frame_start: 0,
             z80_busreq: false,
             z80_reset: true,
+            z80_reset_released: false,
+            z80_bank: 0,
             tmss: 0,
             pads: [0; 2],
             io_ctrl: [0; 3],
             io_data: [0x7F; 3],
         }
+    }
+
+    pub fn lines(&self) -> u32 {
+        if self.region.pal() { LINES_PAL } else { LINES_NTSC }
     }
 
     /// The version register ($A10001): overseas, PAL, no expansion unit, version 0 (no TMSS).
@@ -104,18 +125,32 @@ impl System {
         }
     }
 
-    /// Whether the 68000 holds the Z80's bus (BUSREQ granted, or the Z80 held in reset).
+    /// Whether the Z80 runs: not held in reset, its bus not taken by the 68000.
+    pub fn z80_running(&self) -> bool {
+        !self.z80_reset && !self.z80_busreq
+    }
+
+    /// Whether the 68000 may touch the Z80's side (BUSREQ granted, or the Z80 held in reset).
     fn z80_bus_held(&self) -> bool {
         self.z80_busreq || self.z80_reset
     }
 
-    fn read16(&mut self, addr: u32) -> u16 {
+    fn set_z80_reset(&mut self, held: bool) {
+        if self.z80_reset && !held {
+            self.z80_reset_released = true;
+        }
+        self.z80_reset = held;
+    }
+
+    fn rom16(&self, addr: u32) -> u16 {
+        let a = addr as usize;
+        let rom = &self.cart.rom;
+        if a + 1 < rom.len() { (rom[a] as u16) << 8 | rom[a + 1] as u16 } else { 0xFFFF }
+    }
+
+    pub fn read16(&mut self, addr: u32) -> u16 {
         match addr {
-            0x00_0000..=0x3F_FFFF => {
-                let a = addr as usize;
-                let rom = &self.cart.rom;
-                if a + 1 < rom.len() { (rom[a] as u16) << 8 | rom[a + 1] as u16 } else { 0xFFFF }
-            }
+            0x00_0000..=0x3F_FFFF => self.rom16(addr),
             0xA0_0000..=0xA0_FFFF => {
                 let b = self.read8(addr) as u16;
                 b << 8 | b
@@ -124,9 +159,13 @@ impl System {
                 let b = self.io_read(addr) as u16;
                 b << 8 | b
             }
+            // bit 8: 0 = the 68000 has the Z80's bus
             0xA1_1100..=0xA1_1101 => {
-                // bit 8: 0 = the 68000 has the Z80's bus
-                if self.z80_busreq && !self.z80_reset { 0 } else { 0x0100 }
+                if self.z80_busreq && !self.z80_reset {
+                    0
+                } else {
+                    0x0100
+                }
             }
             0xC0_0000..=0xC0_001F => self.vdp_read(addr),
             0xE0_0000..=0xFF_FFFF => {
@@ -137,7 +176,7 @@ impl System {
         }
     }
 
-    fn read8(&mut self, addr: u32) -> u8 {
+    pub fn read8(&mut self, addr: u32) -> u8 {
         match addr {
             0x00_0000..=0x3F_FFFF => self.cart.rom.get(addr as usize).copied().unwrap_or(0xFF),
             0xA0_0000..=0xA0_FFFF => {
@@ -146,6 +185,8 @@ impl System {
                 }
                 match addr & 0xFFFF {
                     a @ 0x0000..=0x3FFF => self.zram[(a & 0x1FFF) as usize],
+                    // the YM2612's status: not busy, no timer flags (M4)
+                    0x4000..=0x5FFF => 0,
                     _ => 0xFF,
                 }
             }
@@ -171,7 +212,7 @@ impl System {
             0xA0_0000..=0xA0_FFFF => self.write8(addr, (v >> 8) as u8),
             0xA1_0000..=0xA1_001F => self.io_write(addr, v as u8),
             0xA1_1100 => self.z80_busreq = v & 0x0100 != 0,
-            0xA1_1200 => self.z80_reset = v & 0x0100 == 0,
+            0xA1_1200 => self.set_z80_reset(v & 0x0100 == 0),
             0xA1_4000 => self.tmss = (self.tmss & 0xFFFF) | (v as u32) << 16,
             0xA1_4002 => self.tmss = (self.tmss & 0xFFFF_0000) | v as u32,
             0xC0_0000..=0xC0_001F => self.vdp_write(addr, v),
@@ -195,7 +236,7 @@ impl System {
             }
             0xA1_0000..=0xA1_001F => self.io_write(addr, v),
             0xA1_1100 => self.z80_busreq = v & 1 != 0,
-            0xA1_1200 => self.z80_reset = v & 1 == 0,
+            0xA1_1200 => self.set_z80_reset(v & 1 == 0),
             // a byte write to the VDP puts the byte on both halves of the bus
             0xC0_0000..=0xC0_001F => self.vdp_write(addr & !1, (v as u16) << 8 | v as u16),
             0xE0_0000..=0xFF_FFFF => self.ram[(addr & 0xFFFF) as usize] = v,
@@ -206,7 +247,10 @@ impl System {
     fn vdp_read(&mut self, addr: u32) -> u16 {
         match addr & 0x1E {
             0x00 | 0x02 => self.vdp.read_data(),
-            0x04 | 0x06 => self.vdp.status(),
+            0x04 | 0x06 => {
+                self.update_blank_flags();
+                self.vdp.status()
+            }
             0x08..=0x0E => self.hv_counter(),
             _ => 0xFFFF,
         }
@@ -215,25 +259,92 @@ impl System {
     fn vdp_write(&mut self, addr: u32, v: u16) {
         match addr & 0x1E {
             0x00 | 0x02 => self.vdp.write_data(v),
-            0x04 | 0x06 => self.vdp.write_control(v),
+            0x04 | 0x06 => {
+                self.vdp.write_control(v);
+                if let Some(DmaRequest::FromBus { source, words }) = self.vdp.dma_request.take() {
+                    self.run_bus_dma(source, words);
+                }
+            }
             // $C00011 (PSG) lands at M4
             _ => {}
         }
     }
 
-    /// The scanline and the master clock within it.
-    pub fn line_position(&self) -> (u32, u64) {
-        let lines = if self.region.pal() { LINES_PAL } else { LINES_NTSC } as u64;
-        let line = (self.clock / LINE_CLOCKS) % lines;
-        (line as u32, self.clock % LINE_CLOCKS)
+    /// A 68000-to-VDP DMA: the words are copied at once and the 68000 is held off the bus for
+    /// as long as the transfer takes (MacDonald: per line, 18 bytes in active display and 205 in
+    /// blanking in H40, 16 and 167 in H32; M7 times it word by word).
+    fn run_bus_dma(&mut self, source: u32, words: u32) {
+        let (cart, ram) = (&self.cart, &self.ram);
+        let read = |a: u32| -> u16 {
+            match a {
+                0x00_0000..=0x3F_FFFF => {
+                    let a = a as usize;
+                    if a + 1 < cart.rom.len() { (cart.rom[a] as u16) << 8 | cart.rom[a + 1] as u16 } else { 0xFFFF }
+                }
+                0xE0_0000..=0xFF_FFFF => {
+                    let a = (a & 0xFFFF) as usize;
+                    (ram[a] as u16) << 8 | ram[a + 1] as u16
+                }
+                _ => 0xFFFF,
+            }
+        };
+        self.vdp.run_bus_dma(source, words, read);
+        let blank = self.vdp.vblank || !self.vdp.display_on();
+        let bytes_per_line = match (self.vdp.h40(), blank) {
+            (true, false) => 18,
+            (true, true) => 205,
+            (false, false) => 16,
+            (false, true) => 167,
+        };
+        self.clock += words as u64 * 2 * LINE_CLOCKS / bytes_per_line;
     }
 
-    /// The HV counter ($C00008): V in the high byte, H in the low (M2 makes it exact).
-    fn hv_counter(&self) -> u16 {
+    /// The scanline (0 = the first active line) and the master clock within it.
+    pub fn line_position(&self) -> (u32, u64) {
+        let t = self.clock.saturating_sub(self.frame_start);
+        ((t / LINE_CLOCKS) as u32, t % LINE_CLOCKS)
+    }
+
+    fn update_blank_flags(&mut self) {
         let (line, x) = self.line_position();
-        let h = (x * 256 / LINE_CLOCKS) as u16;
-        let v = (line & 0xFF) as u16;
+        self.vdp.vblank = line >= self.vdp.active_lines() && line < self.lines() - 1 || line >= self.lines();
+        self.vdp.hblank = x >= HBLANK_AT;
+    }
+
+    /// The HV counter ($C00008): V in the high byte, H in the low (MacDonald's counter ranges:
+    /// H40 counts 00-B6 then E4-FF, H32 00-93 then E9-FF; V jumps back after EA (NTSC), 102
+    /// (PAL) or 10A (PAL V30)).
+    pub fn hv_counter(&self) -> u16 {
+        let (line, x) = self.line_position();
+        let h = if self.vdp.h40() {
+            let v = (x * 210 / LINE_CLOCKS) as u16;
+            if v <= 0xB6 { v } else { v - 0xB7 + 0xE4 }
+        } else {
+            let v = (x * 171 / LINE_CLOCKS) as u16;
+            if v <= 0x93 { v } else { v - 0x94 + 0xE9 }
+        };
+        let line = line as u16;
+        let v = if !self.region.pal() {
+            if line <= 0xEA { line } else { line - 0xEB + 0xE5 }
+        } else if self.vdp.v30() {
+            if line <= 0x10A { line } else { line - 0x10B + 0x1D2 }
+        } else if line <= 0x102 {
+            line
+        } else {
+            line - 0x103 + 0x1CA
+        };
+        let v = if self.vdp.interlace2() { (v << 1) & 0xFE | (v >> 7) & 1 } else { v & 0xFF };
         v << 8 | h
+    }
+
+    /// A byte of the Z80's window onto the 68000's bus.
+    fn z80_bank_read(&mut self, addr: u16) -> u8 {
+        let a = self.z80_bank << 15 | (addr as u32 & 0x7FFF);
+        match a {
+            // the Z80 cannot reach the VDP through the window without locking up; treat as open
+            0xC0_0000..=0xDF_FFFF => 0xFF,
+            _ => self.read8(a),
+        }
     }
 }
 
@@ -281,4 +392,41 @@ impl Bus for System {
     fn tas_writes(&self) -> bool {
         false
     }
+}
+
+/// The Z80's side: 8 KB RAM at 0000h (mirrored to 3FFFh), the YM2612 at 4000h (M4), the bank
+/// register at 6000h (written a bit at a time, LSB first), the VDP/PSG at 7F00h, and the 32 KB
+/// window onto the 68000's bus at 8000h.
+impl Z80Bus for System {
+    fn read(&mut self, addr: u16) -> u8 {
+        match addr {
+            0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize],
+            // the YM2612's status: not busy, no timer flags (M4)
+            0x4000..=0x5FFF => 0,
+            0x8000..=0xFFFF => self.z80_bank_read(addr),
+            _ => 0xFF,
+        }
+    }
+
+    fn write(&mut self, addr: u16, val: u8) {
+        match addr {
+            0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize] = val,
+            0x6000..=0x60FF => self.z80_bank = (self.z80_bank >> 1 | (val as u32 & 1) << 8) & 0x1FF,
+            0x8000..=0xFFFF => {
+                let a = self.z80_bank << 15 | (addr as u32 & 0x7FFF);
+                if !(0xC0_0000..=0xDF_FFFF).contains(&a) {
+                    self.write8(a, val);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn port_in(&mut self, _port: u16) -> u8 {
+        0xFF
+    }
+
+    fn port_out(&mut self, _port: u16, _val: u8) {}
+
+    fn tick(&mut self, _t: u32) {}
 }

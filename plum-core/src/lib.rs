@@ -1,6 +1,6 @@
-//! Plum's Genesis / Mega Drive core: the 68000 (`cpu::m68k`), the cartridge (`cart`), the VDP
-//! (`vdp`) and the rest of the system (`system`). No dependencies by default; the `savestate`
-//! feature adds serde + bincode.
+//! Plum's Genesis / Mega Drive core: the 68000 (`cpu::m68k`), the Z80 (`cpu::z80`, Cherry's),
+//! the cartridge (`cart`), the VDP (`vdp`) and the rest of the system (`system`). No
+//! dependencies by default; the `savestate` feature adds serde + bincode.
 
 pub mod cart;
 pub mod cpu;
@@ -9,12 +9,16 @@ pub mod vdp;
 
 use cart::{Cart, Region};
 use cpu::m68k::M68k;
-use system::{LINE_CLOCKS, LINES_NTSC, LINES_PAL, System};
+use cpu::z80::Z80;
+use system::{HBLANK_AT, LINE_CLOCKS, System, Z80_DIVIDER};
 
 /// A Genesis with a cartridge in.
 pub struct Genesis {
     pub cpu: M68k,
+    pub z80: Z80,
     pub sys: System,
+    /// The Z80's clock in master clocks (it runs behind the 68000 and catches up).
+    pub z80_clock: u64,
     /// Frames run since power-on.
     pub frame: u64,
 }
@@ -23,50 +27,102 @@ impl Genesis {
     /// Powers on with `cart`, running as `region` (`None`: the region the header prefers).
     pub fn new(cart: Cart, region: Option<Region>) -> Genesis {
         let region = region.unwrap_or(cart.header.regions.preferred());
-        let mut g = Genesis { cpu: M68k::new(), sys: System::new(cart, region), frame: 0 };
+        let mut g = Genesis { cpu: M68k::new(), z80: Z80::new(), sys: System::new(cart, region), z80_clock: 0, frame: 0 };
         g.reset();
         g
     }
 
-    /// The reset button (and power-on): the 68000 reads its vectors.
+    /// The reset button (and power-on): the 68000 reads its vectors; the Z80 is held in reset.
     pub fn reset(&mut self) {
+        self.sys.z80_reset = true;
+        self.sys.z80_busreq = false;
+        self.z80 = Z80::new();
         self.cpu.reset(&mut self.sys);
+        self.z80_clock = self.sys.clock;
     }
 
     /// Lines in a frame.
     pub fn lines(&self) -> u32 {
-        if self.sys.region.pal() { LINES_PAL } else { LINES_NTSC }
+        self.sys.lines()
     }
 
-    /// Runs one frame: every scanline from the top of the active display to the end of V-blank.
+    /// Runs the 68000 (and the Z80 alongside) until the master clock reaches `until`.
+    fn run_until(&mut self, until: u64) {
+        while self.sys.clock < until {
+            self.cpu.ipl = self.interrupt_level();
+            self.cpu.step(&mut self.sys);
+            self.run_z80();
+        }
+    }
+
+    /// Catches the Z80 up with the 68000.
+    fn run_z80(&mut self) {
+        if self.sys.z80_reset_released {
+            self.sys.z80_reset_released = false;
+            self.z80 = Z80::new();
+            self.z80_clock = self.z80_clock.max(self.sys.clock);
+        }
+        if !self.sys.z80_running() {
+            self.z80_clock = self.z80_clock.max(self.sys.clock);
+            return;
+        }
+        while self.z80_clock < self.sys.clock {
+            let t = self.z80.step(&mut self.sys);
+            self.z80_clock += t.max(1) as u64 * Z80_DIVIDER;
+        }
+    }
+
+    /// Runs one frame: every scanline from the top of the active display to the end of V-blank,
+    /// drawing each active line at its end. H-int at the end of each active line's display,
+    /// V-int (and the Z80's interrupt, for a line) at the start of the first blank line.
     pub fn run_frame(&mut self) {
         let lines = self.lines();
         self.sys.vdp.latch_mode();
-        let active = self.sys.vdp.frame_h as u32;
+        self.sys.frame_start = self.sys.clock - self.sys.clock % LINE_CLOCKS;
+        let active = self.sys.vdp.active_lines();
+        let interlace = self.sys.vdp.interlace2();
+        if self.sys.vdp.reg[12] & 0x02 != 0 {
+            self.sys.vdp.odd_frame = !self.sys.vdp.odd_frame;
+        } else {
+            self.sys.vdp.odd_frame = false;
+        }
         for line in 0..lines {
-            if line == 0 {
-                self.sys.vdp.vblank = false;
-            }
+            let start = self.sys.frame_start + line as u64 * LINE_CLOCKS;
+            self.sys.vdp.vblank = line >= active && line < lines - 1;
+            self.sys.vdp.hint_line(line);
             if line == active {
-                self.sys.vdp.vblank = true;
                 self.sys.vdp.vint_pending = true;
+                self.z80.int_line = true;
+            } else if line == active + 1 {
+                self.z80.int_line = false;
             }
-            let end = self.sys.clock - self.sys.clock % LINE_CLOCKS + LINE_CLOCKS;
-            while self.sys.clock < end {
-                self.cpu.ipl = self.interrupt_level();
-                self.cpu.step(&mut self.sys);
-            }
+            self.sys.vdp.hblank = false;
+            self.run_until(start + HBLANK_AT);
+            self.sys.vdp.hblank = true;
             if line < active {
-                self.sys.vdp.render_line(line as usize);
+                if interlace {
+                    let y = (line * 2 + self.sys.vdp.odd_frame as u32) as usize;
+                    self.sys.vdp.render_line(y);
+                    // the other field's line keeps last frame's picture
+                } else {
+                    self.sys.vdp.render_line(line as usize);
+                }
             }
+            self.run_until(start + LINE_CLOCKS);
         }
         self.frame += 1;
     }
 
-    /// The 68000's interrupt input: V-int (6) when pending and enabled.
+    /// The 68000's interrupt input: V-int (6), H-int (4), each when pending and enabled.
     fn interrupt_level(&self) -> u8 {
         let v = &self.sys.vdp;
-        if v.vint_pending && v.vint_enabled() { 6 } else { 0 }
+        if v.vint_pending && v.vint_enabled() {
+            6
+        } else if v.hint_pending && v.hint_enabled() {
+            4
+        } else {
+            0
+        }
     }
 
     /// The displayed picture's size.

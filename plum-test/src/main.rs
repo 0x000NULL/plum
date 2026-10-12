@@ -32,6 +32,9 @@ struct Args {
     /// Expected frame hash (16 hex digits); a mismatch exits 1.
     #[arg(long)]
     expect: Option<String>,
+    /// Print the CPUs' state at the end.
+    #[arg(long)]
+    cpu: bool,
     /// Run as this region (japan, americas, europe) instead of the header's.
     #[arg(long)]
     region: Option<String>,
@@ -85,6 +88,21 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     let hash = format!("{:016x}", plum_test::frame_hash(&g));
     println!("frames={} hash={hash} pc={:08x} ({:.1} fps)", args.frames, g.cpu.instruction_pc(), args.frames as f64 / dt.max(1e-9));
+    if args.cpu {
+        let c = &g.cpu;
+        println!(
+            "68000: sr={:04x} ir={:04x} d={:08x?} a={:08x?} usp={:08x} halted={} stopped={} instructions={}",
+            c.sr,
+            c.ir,
+            c.d,
+            c.a,
+            c.usp(),
+            c.halted,
+            c.stopped,
+            c.instructions
+        );
+        println!("z80: pc={:04x} running={} bank={:03x}", g.z80.pc, g.sys.z80_running(), g.sys.z80_bank);
+    }
     Ok(match &args.expect {
         Some(want) => {
             let ok = want.eq_ignore_ascii_case(&hash);

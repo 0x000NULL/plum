@@ -84,10 +84,12 @@ impl Regions {
         let mut r = Regions::default();
         let f = field.trim();
         let letters = f.chars().any(|c| matches!(c, 'J' | 'U' | 'E'));
-        if !letters && f.len() == 1
-            && let Some(d) = f.chars().next().and_then(|c| c.to_digit(16)) {
-                return Regions { japan: d & 1 != 0, americas: d & 4 != 0, europe: d & 8 != 0 };
-            }
+        if !letters
+            && f.len() == 1
+            && let Some(d) = f.chars().next().and_then(|c| c.to_digit(16))
+        {
+            return Regions { japan: d & 1 != 0, americas: d & 4 != 0, europe: d & 8 != 0 };
+        }
         for c in f.chars() {
             match c {
                 'J' | 'A' => r.japan = true,
