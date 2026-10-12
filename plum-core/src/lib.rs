@@ -41,13 +41,21 @@ pub const MASTER_HZ_PAL: u64 = 53_203_424;
 /// Linear interpolation from the chip's samples to [`AUDIO_RATE`]: the position between the last
 /// sample of the previous batch and the next, in 32.32 fixed point. Then the console's output
 /// coupling: a one-pole high-pass at about 5 Hz takes the DC (the Model 1 DAC's offset) out.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 struct Resampler {
+    /// The output rate (default [`AUDIO_RATE`]).
+    rate: u32,
     pos: u64,
     prev: [i16; 2],
     /// The high-pass's last input and output, per side (output in 16.16).
     hp_in: [i32; 2],
     hp_out: [i64; 2],
+}
+
+impl Default for Resampler {
+    fn default() -> Self {
+        Resampler { rate: AUDIO_RATE, pos: 0, prev: [0; 2], hp_in: [0; 2], hp_out: [0; 2] }
+    }
 }
 
 impl Resampler {
@@ -79,6 +87,8 @@ impl Genesis {
         new.sys.cart.rom = std::mem::take(&mut self.sys.cart.rom);
         new.sys.sram = std::mem::take(&mut self.sys.sram);
         new.sys.sram_dirty = self.sys.sram_dirty;
+        // the host's audio settings and the sound already resampled stay
+        new.resample = self.resample;
         *self = new;
         Ok(())
     }
@@ -210,10 +220,16 @@ impl Genesis {
         self.frame += 1;
     }
 
-    /// The sound made since the last call, stereo at [`AUDIO_RATE`], appended to `out`.
+    /// The rate [`Genesis::drain_audio`] delivers (default [`AUDIO_RATE`]; the mobile apps take
+    /// 48 kHz).
+    pub fn set_audio_rate(&mut self, rate: u32) {
+        self.resample.rate = rate.max(1);
+    }
+
+    /// The sound made since the last call, stereo at the audio rate, appended to `out`.
     pub fn drain_audio(&mut self, out: &mut Vec<[i16; 2]>) {
         let master = if self.sys.region.pal() { MASTER_HZ_PAL } else { MASTER_HZ_NTSC };
-        let step = (master << 32) / (ym2612::MASTER_PER_SAMPLE * AUDIO_RATE as u64);
+        let step = (master << 32) / (ym2612::MASTER_PER_SAMPLE * self.resample.rate as u64);
         let src = &self.sys.ym.out;
         let r = &mut self.resample;
         let prev = r.prev;
