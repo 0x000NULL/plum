@@ -1,4 +1,4 @@
-# plum-ffi: CORE-ABI v1.3 for the Genesis (draft for review, M6)
+# plum-ffi: CORE-ABI v1.3 for the Genesis (approved 2026-10-12, M6)
 
 How Plum (Genesis / Mega Drive, Fruit Basket No. 11, prefix `fb_plum_`) maps onto CORE-ABI as
 frozen in fruit-basket-ios `docs/CORE-ABI.md` (v1.3) and Fig's `..\fig\docs\ffi-v1.3.md`.
@@ -47,13 +47,14 @@ A = 255, not one colour, the pointer stable); `abi_version` 1 and `abi_minor` 3;
 the backup memory (size 0 without one, exact-size restore, the dirty flag, kept across a state
 load and a reset); and the golden.
 
-## The golden (for approval)
+## The golden (approved)
 
 **`plum-hello.md` (Plum's MIT `tests/roms/bin/hello.md`) after 60 frames with no input: FNV-1a
 64 = `01aa248b2266abdd`** over the whole 320 x 224 RGBA frame (286720 bytes). The test checks
-two cores agree; it pins the value once approved.
+two cores agree and pins the value.
 
 ## History
 
-- Draft (M6, 2026-10-12): written for review with the iOS and Android
-  sessions.
+- Draft (M6, 2026-10-12, 1c8346d), approved the same day with the golden;
+  it adds nothing to the ABI, so nothing went to the iOS and Android sessions for agreement. A
+  per-game 3/6-button override is not needed for v1.0.

@@ -7,9 +7,9 @@ use std::ptr::{null, null_mut};
 const HELLO: &[u8] = include_bytes!("../../tests/roms/bin/hello.md");
 const PORTS: &[u8] = include_bytes!("../../tests/roms/bin/vdp_ports.md");
 
-/// The framebuffer FNV-1a 64 of hello.md after 60 frames with no input (the apps' golden): None
-/// until the value is approved, as for every golden.
-const HELLO_GOLDEN: Option<u64> = None;
+/// The framebuffer FNV-1a 64 of hello.md after 60 frames with no input (the apps' golden),
+/// approved 2026-10-12 (M6).
+const HELLO_GOLDEN: Option<u64> = Some(0x01aa_248b_2266_abdd);
 
 fn fnv1a(bytes: &[u8]) -> u64 {
     bytes.iter().fold(0xcbf2_9ce4_8422_2325, |h, &b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
