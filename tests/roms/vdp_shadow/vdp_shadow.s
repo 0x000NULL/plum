@@ -1,6 +1,6 @@
 ; vdp_shadow.md (MIT): shadow/highlight, for a screen golden (MacDonald's VDP document,
-; "Shadow/highlight"). Plane B is eight low-priority colour bars across the screen, so with the
-; mode on they are shadowed. Bands, top to bottom:
+; "Shadow/highlight"). Plane B is eight low-priority colour bars across the screen (cell rows
+; 2-20), so with the mode on they are shadowed. Bands, top to bottom:
 ;   1. y 24-55: plane A repeats the bars in high-priority cells (normal); a high-priority
 ;      highlight operator sprite (palette 3 colour 14) at x 200 brightens them, a shadow
 ;      operator (colour 15) at x 248 darkens them (high priority so the sprite is on top)
@@ -59,10 +59,11 @@ Main:
 	move.l	#$22222222,d0
 	bsr	SolidBlock
 
-	; plane B: the bars, 5 cells wide, low priority
-	move.w	#PLANE_B,d4
+	; plane B: the bars, 5 cells wide, low priority, on cell rows 2-20 (the title and the summary
+	; stay on the backdrop)
+	move.w	#PLANE_B+2*64*2,d4
 	bsr	SetVramWrite
-	moveq	#32-1,d2
+	moveq	#19-1,d2
 .rowb:	moveq	#0,d3
 .cellb:	bsr	BarTile
 	move.w	d0,(a6)

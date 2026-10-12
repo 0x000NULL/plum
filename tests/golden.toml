@@ -3,7 +3,7 @@
 # reviewer has reviewed the PNG; until then the shot has no `hash` and is listed as
 # unpinned (PLUM_GOLDEN_RECORD=1 writes every shot to target/golden/).
 #
-# Reviewed and pinned: all seven (M2, 2026-10-12).
+# Reviewed and pinned: all seven (M2, 2026-10-12); vdp_shadow re-pinned after "SCREEN ONLY" (M3).
 
 [[rom]]
 name = "hello"
@@ -47,4 +47,4 @@ shot = [{ frame = 120, name = "screen", hash = "efb5d2475304bae2" }]
 name = "vdp_shadow"
 path = "tests/roms/bin/vdp_shadow.md"
 frames = 120
-shot = [{ frame = 120, name = "screen", hash = "963055ec112135f2" }]
+shot = [{ frame = 120, name = "screen", hash = "e8a79071bfaeba37" }]

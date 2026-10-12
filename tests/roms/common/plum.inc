@@ -129,8 +129,15 @@ _Start:
 	move.w	#$8174,VDP_CTRL		; display and V-int on
 	bsr	Main
 	move.w	#$2700,sr
-	; the summary: "N/M PASSED"
+	; the summary: "N/M PASSED", or "SCREEN ONLY" for a ROM with no checks
 	addq.w	#1,RES_ROW
+	tst.w	RES_CHECKS
+	bne.s	.counts
+	lea	.screen(pc),a0
+	moveq	#0,d5
+	bsr	_PrintLineAttr
+	bra.s	.done
+.counts:
 	moveq	#0,d0
 	move.w	RES_PASS,d0
 	lea	TEST_RAM-$20,a1		; a scratch line buffer below the test's RAM
@@ -147,12 +154,13 @@ _Start:
 	beq.s	.allok
 	move.w	#$2000,d5		; red when anything failed
 .allok:	bsr	_PrintLineAttr
-	move.l	#'DONE',RES_DONE
+.done:	move.l	#'DONE',RES_DONE
 	move.w	#$2000,sr
 .idle:	bra.s	.idle
 .title:	TEST_NAME
 	dc.b	0
 .passed:	dc.b	" PASSED",0
+.screen:	dc.b	"SCREEN ONLY",0
 	even
 
 _HInt:
