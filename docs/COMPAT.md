@@ -21,8 +21,9 @@ counts are unchanged.
 
 **Summary (2026-10-12, M5):** Sega's bank mapper (Super Street Fighter II), the
 24Cxx serial EEPROM (NBA Jam Tournament Edition), the 6-button pad and PAL; every exit title
-reaches its checkpoints (reviewed and pinned). M4's sound (the OPN core, the YM2612, the PSG) awaits
-the listening pass.
+reaches its checkpoints (reviewed and pinned). M4's sound (the OPN core, the YM2612, the PSG) passed
+the listening pass on 2026-10-12 (Sonic 2, Streets of Rage 2, Gunstar Heroes: "All of the
+audio files sounded good"); M4 accepted, the mix kept as it is (no Model 1 low-pass).
 
 **Summary (2026-10-12, M3):** save states (`Genesis::save_state`) replay frame for
 frame (`plum-test/tests/states.rs`); cart backup RAM with the $A130F1 mapper register; the
