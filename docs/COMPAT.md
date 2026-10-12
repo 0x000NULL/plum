@@ -4,7 +4,14 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
-**Summary (2026-10-12, M2 in progress):** Cherry's Z80, copied (cf478f3), passes in Plum as in
+**Summary (2026-10-12, M3 in progress):** save states (`Genesis::save_state`) replay frame for
+frame (`plum-test/tests/states.rs`); cart backup RAM with the $A130F1 mapper register; the
+YM2612's timers and status (its sound is M4). Phantasy Star IV saves to file 1, survives a power
+cycle and Continues; Sonic 2 is played on the 3-button pad into Emerald Hill. Both checkpoints
+await review. Speed (`plum --bench 1800`, `dist`, this workstation): Sonic 2 945 fps (15.8x,
+p99 1.28 ms), Phantasy Star IV 1008 fps, Streets of Rage 2 1096 fps; no sound yet.
+
+**Summary (2026-10-12, M2, accepted at 8d64c13):** Cherry's Z80, copied (cf478f3), passes in Plum as in
 Cherry: SingleStepTests/z80 1,604,000 cases and zexdoc/zexall. The VDP renders per scanline
 (planes, window, sprites, priorities, shadow/highlight); hello.md draws its screen; Sonic 2,
 Streets of Rage 2, Gunstar Heroes, Phantasy Star IV and Vectorman run their intros (not reviewed
@@ -37,14 +44,35 @@ reset vectors and reaches its main loop. The picture is the VDP backdrop only un
 
 ## Plum's own test ROMs
 
+`tests/roms` (MIT, vasm), on the shared frame `common/plum.inc`. `own_roms.rs`
+`framed_roms_pass` requires each self-checking ROM to reach DONE with its exact check count and
+no failures; `golden.rs` pins each screen (reviewed 2026-10-12, M2).
+
 | ROM | Result | Notes |
 |---|---|---|
-| `hello.md` | M0: reaches its main loop | `plum-test/tests/own_roms.rs`: header, checksum, reset vectors, the 'PLUM' marker, the PC inside the main loop, the loop counting. Its screen golden comes with the VDP (M2) |
+| `hello.md` | reaches its main loop; screen pinned | header, checksum, reset vectors, the 'PLUM' marker, the PC inside the main loop |
+| `vdp_ports.md` | 14/14; screen pinned | VRAM/CRAM/VSRAM access, byte swap, auto-increment, the command latch, status, the HV counter |
+| `vdp_dma.md` | 12/12; screen pinned | 68000 to VRAM/CRAM/VSRAM from ROM and RAM, fill, copy, DMA disabled |
+| `vdp_int.md` | 11/11; screen pinned | the H-int counter (225 a frame at 0, reload rules), its line, masking, V-int on/off |
+| `vdp_planes.md` | 2/2; screen pinned | line H-scroll, 2-cell V-scroll, the window (its glyph cells show plane B through, as on hardware) |
+| `vdp_sprites.md` | 3/3; screen pinned | sizes (consecutive tiles down each column), flips, 20 a line in H40, x = 0 masking, priority, overflow and collision flags |
+| `vdp_shadow.md` | screen pinned | shadow/highlight with the operators over low and high planes. A low-priority operator under a high-priority plane is left out (unsettled) |
 
 ## Titles
 
 Exit titles (in `PLUM_ROMS`): Sonic the Hedgehog 2, Streets of Rage 2, Gunstar Heroes, Phantasy
-Star IV, Vectorman, NBA Jam Tournament Edition, Super Street Fighter II. Not checked until M2.
+Star IV, Vectorman, NBA Jam Tournament Edition, Super Street Fighter II. `compat.rs` checks each
+cart's sha1 (MANIFEST), its reset vectors and its frame length before its shots.
+
+| Title | Checkpoints | Notes |
+|---|---|---|
+| Sonic the Hedgehog 2 (World) (Rev B) | title @900 pinned (M2); `sonic2-play` (M3): title card, run, bridge, rings, awaiting review | the attract demo is two-player Emerald Hill in interlace mode 2 (448 lines), drawn as such |
+| Streets of Rage 2 (USA) | title @1200 after START at 1000 pinned (M2) | |
+| Gunstar Heroes (USA) | title @1400 after START at 1100 pinned (M2) | needed the YM2612 status to read 0 (not busy) rather than open bus |
+| Phantasy Star IV (USA) | `ps4-save` (M3): saved to file 1, power cycle, Continue, awaiting review | 3 MB ROM with 8 KB odd-byte backup RAM behind $A130F1. The intro's starfield shows as a narrow 8-cell panel: the game copies exactly that 8x32-cell block into plane B (traced to its block copy at $41CBA), so it is taken as the game's comic-panel framing; to confirm at review |
+| Vectorman (USA, Europe) | reaches its SEGA screen | not checked further until M5 |
+| NBA Jam Tournament Edition (World) | not yet | its EEPROM is M5 |
+| Super Street Fighter II (USA) | not yet | its mapper is M5 |
 
 ## Out of scope for v1.0
 
