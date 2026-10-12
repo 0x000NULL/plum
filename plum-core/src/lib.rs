@@ -4,6 +4,7 @@
 
 pub mod cart;
 pub mod cpu;
+pub mod eeprom;
 pub mod opn;
 pub mod psg;
 pub mod system;
@@ -90,9 +91,10 @@ impl Genesis {
         (!self.sys.sram.is_empty()).then_some(&self.sys.sram[..])
     }
 
-    /// Whether the cart declares battery-backed RAM (header type byte bit 6): worth a file.
+    /// Whether the cart keeps its backup memory with the power off (header type byte bit 6, or an
+    /// EEPROM): worth a file.
     pub fn sram_battery(&self) -> bool {
-        self.sys.cart.header.sram.is_some_and(|d| d.kind & 0x40 != 0)
+        self.sys.eeprom.is_some() || self.sys.cart.header.sram.is_some_and(|d| d.kind & 0x40 != 0)
     }
 
     /// Puts a saved backup RAM image in (a shorter image fills the start, a longer one is cut).

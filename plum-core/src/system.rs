@@ -6,6 +6,7 @@
 use crate::cart::{Cart, Region};
 use crate::cpu::m68k::Bus;
 use crate::cpu::z80::Z80Bus;
+use crate::eeprom::{self, Eeprom};
 use crate::psg::{self, Psg};
 use crate::vdp::{DmaRequest, Vdp};
 use crate::ym2612::{self, Ym2612};
@@ -43,6 +44,8 @@ pub struct System {
     /// eight 512 KB slots of $000000-$3FFFFF shows, written to $A130F3-$A130FF for slots 1-7
     /// (slot 0 stays bank 0).
     pub banks: [u8; 8],
+    /// A serial EEPROM on the cart (its memory is `sram`), for the carts `eeprom::spec_for` knows.
+    pub eeprom: Option<Eeprom>,
     /// 64 KB of 68000 work RAM at $FF0000 (mirrored from $E00000).
     pub ram: Vec<u8>,
     /// The Z80's 8 KB.
@@ -76,7 +79,9 @@ pub struct System {
 
 impl System {
     pub fn new(cart: Cart, region: Region) -> System {
+        let eeprom = eeprom::spec_for(&cart.header.product).map(Eeprom::new);
         let sram = match cart.header.sram {
+            _ if eeprom.is_some() => vec![0xFF; eeprom.as_ref().unwrap().spec.size],
             Some(d) if d.odd_only() || d.even_only() => vec![0xFF; ((d.end - (d.start & !1)) >> 1) as usize + 1],
             Some(d) => vec![0xFF; (d.end - d.start) as usize + 1],
             None => Vec::new(),
@@ -87,6 +92,7 @@ impl System {
             sram_mapped: false,
             sram_protected: false,
             banks: [0, 1, 2, 3, 4, 5, 6, 7],
+            eeprom,
             cart,
             ram: vec![0; 0x10000],
             zram: vec![0; 0x2000],
@@ -209,6 +215,11 @@ impl System {
     /// A cart byte: backup RAM where it is mapped (open bus, $FF, on the half it does not
     /// drive), else ROM.
     fn cart8(&self, addr: u32) -> u8 {
+        if let Some(e) = &self.eeprom
+            && (addr == e.spec.sda_in.0 || addr == e.spec.scl.0 || addr == e.spec.sda_out.0)
+        {
+            return if addr == e.spec.sda_in.0 { (e.sda_line() as u8) << e.spec.sda_in.1 } else { 0 };
+        }
         if self.sram_mapped
             && let Some(d) = self.cart.header.sram
             && addr >= d.start & !1
@@ -220,7 +231,11 @@ impl System {
     }
 
     fn cart16(&self, addr: u32) -> u16 {
-        if self.sram_mapped && addr >= 0x20_0000 { (self.cart8(addr) as u16) << 8 | self.cart8(addr | 1) as u16 } else { self.rom16(addr) }
+        if (self.sram_mapped || self.eeprom.is_some()) && addr >= 0x20_0000 {
+            (self.cart8(addr) as u16) << 8 | self.cart8(addr | 1) as u16
+        } else {
+            self.rom16(addr)
+        }
     }
 
     pub fn lines(&self) -> u32 {
@@ -386,7 +401,20 @@ impl System {
     fn write8(&mut self, addr: u32, v: u8) {
         match addr {
             0x20_0000..=0x3F_FFFF => {
-                if let Some(i) = self.sram_index(addr) {
+                if let Some(e) = &mut self.eeprom
+                    && (addr == e.spec.scl.0 || addr == e.spec.sda_out.0)
+                {
+                    let (mut scl, mut sda) = e.lines();
+                    if addr == e.spec.scl.0 {
+                        scl = v >> e.spec.scl.1 & 1 != 0;
+                    }
+                    if addr == e.spec.sda_out.0 {
+                        sda = v >> e.spec.sda_out.1 & 1 != 0;
+                    }
+                    if e.set_lines(scl, sda, &mut self.sram) {
+                        self.sram_dirty = true;
+                    }
+                } else if let Some(i) = self.sram_index(addr) {
                     self.sram_write(i, v);
                 }
             }
