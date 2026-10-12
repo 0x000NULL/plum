@@ -1,7 +1,110 @@
 //! `plum-test`: load a cart headless, print what loaded, hash or dump the picture.
 //! Exit status: 0 pass, 1 a check failed (`--expect`), 2 error (bad image, I/O).
 
-fn main() -> std::process::ExitCode {
-    eprintln!("plum-test: not yet");
-    std::process::ExitCode::from(2)
+use clap::Parser;
+use plum_core::cart::Region;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+#[derive(Parser)]
+#[command(about = "Plum's headless test harness")]
+struct Args {
+    /// A cart image (.md, .gen, .smd, or one of them in a .zip).
+    image: PathBuf,
+    /// Print the boot line and exit.
+    #[arg(long)]
+    boot: bool,
+    /// Frames to run.
+    #[arg(long, default_value_t = 60)]
+    frames: u32,
+    /// Write the final picture as a PNG.
+    #[arg(long)]
+    png: Option<PathBuf>,
+    /// Input script (TOML, see `plum_test::InputScript`).
+    #[arg(long)]
+    input: Option<PathBuf>,
+    /// Also write `<png stem>-<frame>.png` at these frames.
+    #[arg(long, value_delimiter = ',')]
+    shots: Vec<u32>,
+    /// With --shots and --png: also write the 68000's RAM (64 KB) as `<png stem>-<frame>.ram`.
+    #[arg(long)]
+    ram: bool,
+    /// Expected frame hash (16 hex digits); a mismatch exits 1.
+    #[arg(long)]
+    expect: Option<String>,
+    /// Run as this region (japan, americas, europe) instead of the header's.
+    #[arg(long)]
+    region: Option<String>,
+}
+
+fn region(name: &str) -> anyhow::Result<Region> {
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "japan" | "j" | "jp" => Region::Japan,
+        "americas" | "usa" | "us" | "u" => Region::Americas,
+        "europe" | "eu" | "e" | "pal" => Region::Europe,
+        _ => anyhow::bail!("--region: japan, americas or europe"),
+    })
+}
+
+fn run(args: &Args) -> anyhow::Result<bool> {
+    let r = args.region.as_deref().map(region).transpose()?;
+    let mut g = plum_test::open_in(&args.image, r)?;
+    println!("{}", plum_test::boot_line(&args.image, &g));
+    if args.boot {
+        return Ok(true);
+    }
+    let script = match &args.input {
+        Some(p) => plum_test::InputScript::load(p)?,
+        None => plum_test::InputScript::default(),
+    };
+    let start = std::time::Instant::now();
+    let mut shot_err = None;
+    plum_test::run_with_input(&mut g, &script, args.frames, |f, g| {
+        if args.shots.contains(&f) {
+            if let Some(base) = &args.png {
+                let stem = base.file_stem().unwrap_or_default().to_string_lossy();
+                let path = base.with_file_name(format!("{stem}-{f}.png"));
+                if let Err(e) = plum_test::write_png(g, &path) {
+                    shot_err.get_or_insert(e);
+                }
+                if args.ram
+                    && let Err(e) = std::fs::write(path.with_extension("ram"), &g.sys.ram)
+                {
+                    shot_err.get_or_insert(e.into());
+                }
+            }
+            println!("shot {f}: {:016x}", plum_test::frame_hash(g));
+        }
+    })?;
+    if let Some(e) = shot_err {
+        return Err(e);
+    }
+    let dt = start.elapsed().as_secs_f64();
+    if let Some(p) = &args.png {
+        plum_test::write_png(&g, p)?;
+    }
+    let hash = format!("{:016x}", plum_test::frame_hash(&g));
+    println!("frames={} hash={hash} pc={:08x} ({:.1} fps)", args.frames, g.cpu.instruction_pc(), args.frames as f64 / dt.max(1e-9));
+    Ok(match &args.expect {
+        Some(want) => {
+            let ok = want.eq_ignore_ascii_case(&hash);
+            if !ok {
+                println!("FAIL: expected {want}");
+            }
+            ok
+        }
+        None => true,
+    })
+}
+
+fn main() -> ExitCode {
+    let args = Args::parse();
+    match run(&args) {
+        Ok(true) => ExitCode::from(0),
+        Ok(false) => ExitCode::from(1),
+        Err(e) => {
+            eprintln!("error: {e:#}");
+            ExitCode::from(2)
+        }
+    }
 }

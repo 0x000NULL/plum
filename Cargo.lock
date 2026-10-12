@@ -249,6 +249,7 @@ dependencies = [
  "clap",
  "plum-core",
  "plum-test",
+ "png",
 ]
 
 [[package]]

@@ -1422,7 +1422,7 @@ impl M68k {
                 cycles += 1;
             }
         }
-        if q > 0x7FFF || q < -0x8000 {
+        if !(-0x8000..=0x7FFF).contains(&q) {
             bus.idle(cycles * 2 - 4);
             self.sr = (self.sr & !(sr::C | sr::Z)) | sr::V | sr::N;
             return self.prefetch(bus);

@@ -1,0 +1,1 @@
+vasm.tar.gz c84b2de1cbb87831795fe64a85c5d9a7002a766e3a7c30b0a2d7d5e99d878f49 2.0f http://sun.hasenbraten.de/vasm/release/vasm.tar.gz

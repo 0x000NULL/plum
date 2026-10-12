@@ -16,3 +16,4 @@ plum-core = { path = "../plum-core", features = ["savestate"] }
 plum-test = { path = "../plum-test" }
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }
+png = "0.18"
