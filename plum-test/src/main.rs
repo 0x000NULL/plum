@@ -35,6 +35,9 @@ struct Args {
     /// Print the CPUs' state at the end.
     #[arg(long)]
     cpu: bool,
+    /// Write the sound of the whole run as a WAV file (44.1 kHz stereo).
+    #[arg(long)]
+    wav: Option<std::path::PathBuf>,
     /// Power cycle after this frame, keeping the cart's backup RAM; frames keep counting.
     #[arg(long)]
     reboot_at: Option<u32>,
@@ -68,7 +71,11 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     };
     let start = std::time::Instant::now();
     let mut shot_err = None;
+    let mut sound: Vec<[i16; 2]> = Vec::new();
     let mut each = |f: u32, g: &mut plum_core::Genesis| {
+        if args.wav.is_some() {
+            g.drain_audio(&mut sound);
+        }
         if args.shots.contains(&f) {
             if let Some(base) = &args.png {
                 let stem = base.file_stem().unwrap_or_default().to_string_lossy();
@@ -96,6 +103,9 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     if let Some(e) = shot_err {
         return Err(e);
+    }
+    if let Some(p) = &args.wav {
+        plum_test::write_wav(p, plum_core::AUDIO_RATE, &sound)?;
     }
     let dt = start.elapsed().as_secs_f64();
     if let Some(p) = &args.png {

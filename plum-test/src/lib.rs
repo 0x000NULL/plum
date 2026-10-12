@@ -106,6 +106,29 @@ pub fn power_cycle(g: &Genesis, path: &Path) -> anyhow::Result<Genesis> {
     Ok(new)
 }
 
+/// Writes stereo 16-bit samples at `rate` as a WAV file.
+pub fn write_wav(path: &Path, rate: u32, samples: &[[i16; 2]]) -> anyhow::Result<()> {
+    let data = samples.len() as u32 * 4;
+    let mut b = Vec::with_capacity(44 + data as usize);
+    b.extend_from_slice(b"RIFF");
+    b.extend_from_slice(&(36 + data).to_le_bytes());
+    b.extend_from_slice(b"WAVEfmt ");
+    b.extend_from_slice(&16u32.to_le_bytes());
+    b.extend_from_slice(&1u16.to_le_bytes()); // PCM
+    b.extend_from_slice(&2u16.to_le_bytes());
+    b.extend_from_slice(&rate.to_le_bytes());
+    b.extend_from_slice(&(rate * 4).to_le_bytes());
+    b.extend_from_slice(&4u16.to_le_bytes());
+    b.extend_from_slice(&16u16.to_le_bytes());
+    b.extend_from_slice(b"data");
+    b.extend_from_slice(&data.to_le_bytes());
+    for s in samples {
+        b.extend_from_slice(&s[0].to_le_bytes());
+        b.extend_from_slice(&s[1].to_le_bytes());
+    }
+    std::fs::write(path, b).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
+}
+
 /// Opens a cart and runs it for `frames` frames with no input.
 pub fn run(path: &Path, frames: u32) -> anyhow::Result<Genesis> {
     let mut g = open(path)?;

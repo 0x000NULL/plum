@@ -1,20 +1,33 @@
 //! The YM2612 as the Genesis sees it: its two register parts (an address latch each), the
-//! timers and the status byte (the YM2612 / OPN family manuals, "Timer A", "Timer B", register
-//! 27h). The FM synthesis, the OPN core, arrives at M4 behind the register writes this keeps.
+//! timers, the status byte, channel 3's special and CSM modes, the DAC and the Model 1 output
+//! stage, around the OPN core (`crate::opn`, which makes the FM) (the YM2612 / OPN family
+//! manuals, "Timer A", "Timer B", register 27h, "DAC").
 //!
 //! The chip runs at the 68000's clock (master / 7) and makes a sample every 144 of its clocks.
 //! Timer A counts samples and overflows after 1024 - A of them; timer B counts every 16th sample
 //! and overflows after 256 - B of those. Register 27h: bit 0 / 1 load (run) timer A / B, bit 2 /
-//! 3 let its overflow raise its status flag, bit 4 / 5 clear the flag. Status bit 0 is timer A's
-//! flag, bit 1 timer B's, bit 7 busy (never set here: writes take effect at once). The chip's
-//! IRQ output is not connected on the Genesis.
+//! 3 let its overflow raise its status flag, bit 4 / 5 clear the flag, bits 6-7 channel 3's mode
+//! (01 special: per-operator frequencies; 10 CSM: special, and timer A's overflow keys channel 3's
+//! operators on for a sample). Status bit 0 is timer A's flag, bit 1 timer B's, bit 7 busy (never
+//! set here: writes take effect at once). The chip's IRQ output is not connected on the Genesis.
+//!
+//! The DAC (2Ah data, 2Bh bit 7 enable) replaces channel 6's FM with an unsigned 8-bit sample.
+//! Output: each channel's 9-bit value goes through the Model 1's DAC, whose steps away from zero
+//! leave a gap around it (the "ladder effect", Plutiedev / SpritesMind measurements: +4 above
+//! zero, -4 below, of 9 bits), then to the left and right sums its B4h bits allow.
+
+use crate::opn::{CHANNELS, Opn};
 
 /// Master clocks per YM2612 sample (7 per chip clock, 144 chip clocks per sample).
 pub const MASTER_PER_SAMPLE: u64 = 7 * 144;
 
+/// Samples kept for the frontend before the oldest are dropped (about a second).
+const KEEP: usize = 1 << 16;
+
 #[derive(Clone)]
 #[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]
 pub struct Ym2612 {
+    pub opn: Opn,
     /// The address latch of part 1 (registers 21h-B7h, channels 1-3) and part 2 (channels 4-6).
     latch: [u8; 2],
     /// Every register written, part 1 then part 2 (256 each).
@@ -27,8 +40,16 @@ pub struct Ym2612 {
     left_a: u32,
     left_b: u32,
     status: u8,
-    /// The master clock the timers have been run to.
+    dac: u8,
+    dac_on: bool,
+    /// Channel 3's operators as register 28h last keyed them (a CSM pulse returns to these).
+    ch3_keys: u8,
+    csm_pulse: bool,
+    /// The master clock the chip has been run to.
     synced: u64,
+    /// Stereo samples made since the frontend last took them, at the chip's rate.
+    #[cfg_attr(feature = "savestate", serde(skip))]
+    pub out: Vec<[i16; 2]>,
 }
 
 impl Default for Ym2612 {
@@ -40,6 +61,7 @@ impl Default for Ym2612 {
 impl Ym2612 {
     pub fn new() -> Ym2612 {
         Ym2612 {
+            opn: Opn::new(),
             latch: [0; 2],
             regs: vec![0; 512],
             timer_a: 0,
@@ -48,7 +70,12 @@ impl Ym2612 {
             left_a: 1024,
             left_b: 256 * 16,
             status: 0,
+            dac: 0x80,
+            dac_on: false,
+            ch3_keys: 0,
+            csm_pulse: false,
             synced: 0,
+            out: Vec::with_capacity(KEEP),
         }
     }
 
@@ -60,34 +87,62 @@ impl Ym2612 {
         (256 - self.timer_b as u32) * 16
     }
 
-    /// Runs the timers to master clock `clock`.
+    /// Runs the chip to master clock `clock`.
     pub fn sync(&mut self, clock: u64) {
-        if clock <= self.synced {
-            return;
-        }
-        let samples = (clock - self.synced) / MASTER_PER_SAMPLE;
-        self.synced += samples * MASTER_PER_SAMPLE;
-        let n = samples.min(u32::MAX as u64) as u32;
-        if self.control & 1 != 0 {
-            let (left, over) = Self::count(self.left_a, self.period_a(), n);
-            self.left_a = left;
-            if over && self.control & 4 != 0 {
-                self.status |= 1;
-            }
-        }
-        if self.control & 2 != 0 {
-            let (left, over) = Self::count(self.left_b, self.period_b(), n);
-            self.left_b = left;
-            if over && self.control & 8 != 0 {
-                self.status |= 2;
-            }
+        while self.synced + MASTER_PER_SAMPLE <= clock {
+            self.synced += MASTER_PER_SAMPLE;
+            self.sample();
         }
     }
 
-    /// A counter with `left` samples to go and reloading at `period`, after `n` samples: what is
-    /// left, and whether it overflowed.
-    fn count(left: u32, period: u32, n: u32) -> (u32, bool) {
-        if n < left { (left - n, false) } else { (period - (n - left) % period, true) }
+    /// One sample: the timers (and a CSM key pulse), the FM, the output stage.
+    fn sample(&mut self) {
+        let mut a_over = false;
+        if self.control & 1 != 0 {
+            self.left_a -= 1;
+            if self.left_a == 0 {
+                self.left_a = self.period_a();
+                a_over = true;
+                if self.control & 4 != 0 {
+                    self.status |= 1;
+                }
+            }
+        }
+        if self.control & 2 != 0 {
+            self.left_b -= 1;
+            if self.left_b == 0 {
+                self.left_b = self.period_b();
+                if self.control & 8 != 0 {
+                    self.status |= 2;
+                }
+            }
+        }
+        if self.csm_pulse {
+            self.csm_pulse = false;
+            self.opn.key(2, self.ch3_keys);
+        }
+        if a_over && self.control >> 6 == 2 {
+            self.opn.key(2, 0x0F);
+            self.csm_pulse = true;
+        }
+        self.opn.clock();
+        let (mut l, mut r) = (0i32, 0i32);
+        for ch in 0..CHANNELS {
+            let o = if ch == 5 && self.dac_on { (self.dac as i32 - 128) << 1 } else { self.opn.output(ch) as i32 };
+            let o = if o >= 0 { o + 4 } else { o - 4 };
+            let (pl, pr) = self.opn.pan(ch);
+            if pl {
+                l += o;
+            }
+            if pr {
+                r += o;
+            }
+        }
+        if self.out.len() >= KEEP {
+            self.out.drain(..KEEP / 2);
+        }
+        // six channels of 9 bits (and the ladder) fit in 16 bits with room for the PSG
+        self.out.push([(l * 6) as i16, (r * 6) as i16]);
     }
 
     /// The status byte at master clock `clock`.
@@ -107,14 +162,11 @@ impl Ym2612 {
         }
         let reg = self.latch[part];
         self.regs[part * 256 + reg as usize] = v;
-        if part != 0 {
-            return;
-        }
-        match reg {
-            0x24 => self.timer_a = (self.timer_a & 3) | (v as u16) << 2,
-            0x25 => self.timer_a = (self.timer_a & 0x3FC) | (v as u16 & 3),
-            0x26 => self.timer_b = v,
-            0x27 => {
+        match (part, reg) {
+            (0, 0x24) => self.timer_a = (self.timer_a & 3) | (v as u16) << 2,
+            (0, 0x25) => self.timer_a = (self.timer_a & 0x3FC) | (v as u16 & 3),
+            (0, 0x26) => self.timer_b = v,
+            (0, 0x27) => {
                 // a timer starting counts its period afresh
                 if v & 1 != 0 && self.control & 1 == 0 {
                     self.left_a = self.period_a();
@@ -129,8 +181,17 @@ impl Ym2612 {
                     self.status &= !2;
                 }
                 self.control = v;
+                self.opn.set_ch3_special(v & 0xC0 != 0);
             }
-            _ => {}
+            (0, 0x2A) => self.dac = v,
+            (0, 0x2B) => self.dac_on = v & 0x80 != 0,
+            (0, 0x28) => {
+                if v & 7 == 2 {
+                    self.ch3_keys = v >> 4;
+                }
+                self.opn.write(0, reg, v);
+            }
+            _ => self.opn.write(part, reg, v),
         }
     }
 }

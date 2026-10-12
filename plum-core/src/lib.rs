@@ -4,6 +4,7 @@
 
 pub mod cart;
 pub mod cpu;
+pub mod opn;
 pub mod system;
 pub mod vdp;
 pub mod ym2612;
@@ -23,6 +24,24 @@ pub struct Genesis {
     pub z80_clock: u64,
     /// Frames run since power-on.
     pub frame: u64,
+    /// The resampler from the YM2612's rate to [`AUDIO_RATE`] (host state, not saved).
+    #[cfg_attr(feature = "savestate", serde(skip))]
+    resample: Resampler,
+}
+
+/// The rate [`Genesis::drain_audio`] delivers.
+pub const AUDIO_RATE: u32 = 44_100;
+
+/// Master clock rates (NTSC, PAL).
+pub const MASTER_HZ_NTSC: u64 = 53_693_175;
+pub const MASTER_HZ_PAL: u64 = 53_203_424;
+
+/// Linear interpolation from the chip's samples to [`AUDIO_RATE`]: the position between the last
+/// sample of the previous batch and the next, in 32.32 fixed point.
+#[derive(Clone, Copy, Default)]
+struct Resampler {
+    pos: u64,
+    prev: [i16; 2],
 }
 
 #[cfg(feature = "savestate")]
@@ -75,7 +94,14 @@ impl Genesis {
     /// Powers on with `cart`, running as `region` (`None`: the region the header prefers).
     pub fn new(cart: Cart, region: Option<Region>) -> Genesis {
         let region = region.unwrap_or(cart.header.regions.preferred());
-        let mut g = Genesis { cpu: M68k::new(), z80: Z80::new(), sys: System::new(cart, region), z80_clock: 0, frame: 0 };
+        let mut g = Genesis {
+            cpu: M68k::new(),
+            z80: Z80::new(),
+            sys: System::new(cart, region),
+            z80_clock: 0,
+            frame: 0,
+            resample: Resampler::default(),
+        };
         g.reset();
         g
     }
@@ -159,7 +185,31 @@ impl Genesis {
             }
             self.run_until(start + LINE_CLOCKS);
         }
+        self.sys.ym.sync(self.sys.clock);
         self.frame += 1;
+    }
+
+    /// The sound made since the last call, stereo at [`AUDIO_RATE`], appended to `out`.
+    pub fn drain_audio(&mut self, out: &mut Vec<[i16; 2]>) {
+        let master = if self.sys.region.pal() { MASTER_HZ_PAL } else { MASTER_HZ_NTSC };
+        let step = (master << 32) / (ym2612::MASTER_PER_SAMPLE * AUDIO_RATE as u64);
+        let src = &self.sys.ym.out;
+        let r = &mut self.resample;
+        let at = |i: usize| if i == 0 { r.prev } else { src[i - 1] };
+        let n = src.len() + 1;
+        while (r.pos >> 32) as usize + 1 < n {
+            let i = (r.pos >> 32) as usize;
+            let f = (r.pos & 0xFFFF_FFFF) as i64;
+            let (a, b) = (at(i), at(i + 1));
+            let lerp = |x: i16, y: i16| (x as i64 + (((y as i64 - x as i64) * f) >> 32)) as i16;
+            out.push([lerp(a[0], b[0]), lerp(a[1], b[1])]);
+            r.pos += step;
+        }
+        if let Some(&last) = src.last() {
+            r.prev = last;
+            r.pos -= (src.len() as u64) << 32;
+        }
+        self.sys.ym.out.clear();
     }
 
     /// The 68000's interrupt input: V-int (6), H-int (4), each when pending and enabled.
