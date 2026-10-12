@@ -100,7 +100,7 @@ fn slots_with_two() -> SlotSet {
 /// The game window's faces, at the 1280x800 design size and the 960x640 minimum.
 #[test]
 fn render_game_window() {
-    let (c, title) = sample_game(1200);
+    let (c, title) = sample_game(900);
     let slots = slots_with_two();
     let mut s = GameScreen::new();
     let mut cv = Canvas::new(1280, 800, Fonts::new());

@@ -668,7 +668,7 @@ mod tests {
     fn meta(n: u8, fb: Vec<u16>, broken: Option<&str>) -> SlotMeta {
         SlotMeta {
             slot: n,
-            path: PathBuf::from(format!("Spyro the Dragon (USA).s{n}.state")),
+            path: PathBuf::from(format!("Streets of Rage 2 (USA).s{n}.state")),
             frame: 1800 * n as u64 * 7,
             saved_at: UNIX_EPOCH + Duration::from_secs(1_790_000_000 + 3600 * n as u64),
             play_secs: 30 * n as u64 * 7,
@@ -910,7 +910,7 @@ mod tests {
             slots[i] = Some(m);
         }
         let set = SlotSet { slots };
-        let cx = StatesCtx { slots: &set, game: "Spyro the Dragon", running: true };
+        let cx = StatesCtx { slots: &set, game: "Streets of Rage 2", running: true };
         let mut canvas = Canvas::new(1280, 800, Fonts::new());
         let mut s = StatesScreen::new(4);
         s.render(&mut canvas, &cx);

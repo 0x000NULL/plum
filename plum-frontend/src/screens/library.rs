@@ -1209,7 +1209,7 @@ fn draw_case(cv: &mut Canvas, r: Rect, e: &LibraryEntry, system: &str, strip: Op
     let tx = lab.x + STRIP_W as f32 + 6.0;
     let tw = lab.x + lab.w - 3.0 - tx;
     let title = Style::display(fnt::DISPLAY_CART).color(ink);
-    // the largest size at which no word has to break (CASTLEVANIA is a long word)
+    // the largest size at which no word has to break (PHANTASY or STREETFIGHTER is a long word)
     let sizes: Vec<f32> = [13.0, 12.0, 11.0, 10.0]
         .into_iter()
         .skip_while(|&z| e.title.split_whitespace().any(|w| cv.fonts.measure(&title.size(z), w) > tw))
