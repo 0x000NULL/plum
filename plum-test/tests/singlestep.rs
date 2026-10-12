@@ -1,14 +1,14 @@
 //! The 68000 SingleStepTests (github.com/SingleStepTests/m68000 at scripts/sst-pin.txt, MIT):
 //! for every case, the registers, SR, PC, prefetch queue, memory and clock count after one
-//! instruction must match. The first 1000 cases of each of the 127 files run by default,
-//! `PLUM_SST_FULL=1` runs all 2500; `PLUM_SST_ONLY=NAME` (file stem, e.g. `ADD.w`) runs one file,
+//! instruction must match, and so must the bus transactions (reads and writes with their
+//! addresses and data, in order, and the internal clocks between them). The first 1000 cases of
+//! each of the 127 files run by default, `PLUM_SST_FULL=1` runs all 2500; `PLUM_SST_ONLY=NAME` (file stem, e.g. `ADD.w`) runs one file,
 //! `PLUM_SST_SHOW=N` prints the first N failures in detail with their bus transactions,
 //! `PLUM_SST_AE=0` / `=1` runs only the cases without / with an address error (diagnostics).
 //!
-//! Documented exclusions (docs/COMPAT.md "68000 SingleStepTests"): none yet.
+//! Exclusions: none (docs/COMPAT.md "68000 SingleStepTests").
 
 use plum_core::cpu::m68k::{Bus, M68k};
-
 
 /// Files (stems) whose cases are not checked, with the reason in docs/COMPAT.md.
 const EXCLUDED: &[&str] = &[];
@@ -273,19 +273,23 @@ fn sst_68000() {
         assert_eq!(r.u32(), 0x1A3F_5D71);
         let n = r.u32() as usize;
         let n = if full { n } else { n.min(1000) };
-        let (mut fails, mut txs) = (0, 0);
+        let (mut fails, mut txs, mut skipped) = (0, 0, 0);
         for _ in 0..n {
             let c = r.case();
             if let Some(w) = &ae
                 && (w == "1") != c.address_error
             {
+                skipped += 1;
                 continue;
             }
             bus.clear();
             load(&mut cpu, &mut bus, &c.initial);
             cpu.step(&mut bus);
-            let d = diff(&cpu, &bus, &c);
+            let mut d = diff(&cpu, &bus, &c);
             let tx_ok = bus.txs == c.txs;
+            if !tx_ok {
+                d.push("bus transactions differ".into());
+            }
             if !tx_ok {
                 txs += 1;
             }
@@ -296,17 +300,20 @@ fn sst_68000() {
                 if shown < show {
                     shown += 1;
                     eprintln!("FAIL {stem} {}: {}", c.name, d.join(" "));
-                    eprintln!("  init sr={:04x} pc={:08x} pf={:04x},{:04x}", c.initial.regs[17], c.initial.regs[18], c.initial.prefetch[0], c.initial.prefetch[1]);
+                    eprintln!(
+                        "  init sr={:04x} pc={:08x} pf={:04x},{:04x}",
+                        c.initial.regs[17], c.initial.regs[18], c.initial.prefetch[0], c.initial.prefetch[1]
+                    );
                     eprintln!("  got  {:x?}", bus.txs);
                     eprintln!("  want {:x?}", c.txs);
                 }
             }
         }
-        total += n;
+        total += n - skipped;
         failed += fails;
         tx_off += txs;
         if fails > 0 || txs > 0 {
-            eprintln!("{stem}: {fails}/{n} failed, {txs} with other bus transactions");
+            eprintln!("{stem}: {fails}/{} failed, {txs} with other bus transactions", n - skipped);
         }
         if fails > 0 {
             bad_files.push(stem);
@@ -315,4 +322,3 @@ fn sst_68000() {
     eprintln!("68000 SST: {}/{total} passed, {tx_off} with other bus transactions", total - failed);
     assert!(failed == 0, "{failed} cases failed in {}: {}", bad_files.len(), bad_files.join(" "));
 }
-

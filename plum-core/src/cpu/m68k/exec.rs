@@ -9,6 +9,8 @@ pub(crate) enum Ea {
     D(usize),
     A(usize),
     Mem(u32),
+    /// A PC-relative operand: read in program space.
+    Pc(u32),
     Imm(u32),
 }
 
@@ -175,24 +177,30 @@ impl M68k {
             3 => {
                 let a = self.a[reg];
                 let n = if reg == 7 && size == Size::Byte { 2 } else { size.bytes() };
-                self.a[reg] = a.wrapping_add(n);
+                // a long access that faults leaves An as it was
+                if !(size == Size::Long && a & 1 != 0) {
+                    self.a[reg] = a.wrapping_add(n);
+                }
                 Ea::Mem(a)
             }
             4 => {
                 if predec_idle {
                     bus.idle(2);
                 }
+                self.fault_adj = if size == Size::Long { -2 } else { 0 };
                 let n = if reg == 7 && size == Size::Byte { 2 } else { size.bytes() };
                 self.a[reg] = self.a[reg].wrapping_sub(n);
                 Ea::Mem(self.a[reg])
             }
             5 => {
                 let d = self.ext(bus)? as u32;
+                self.fault_adj = -4;
                 Ea::Mem(self.a[reg].wrapping_add(sext16(d)))
             }
             6 => {
                 bus.idle(2);
                 let e = self.ext(bus)?;
+                self.fault_adj = -4;
                 Ea::Mem(self.a[reg].wrapping_add(self.index(e)))
             }
             _ => match reg {
@@ -201,13 +209,15 @@ impl M68k {
                 2 => {
                     let base = self.pc.wrapping_sub(2);
                     let d = self.ext(bus)? as u32;
-                    Ea::Mem(base.wrapping_add(sext16(d)))
+                    self.fault_adj = -4;
+                    Ea::Pc(base.wrapping_add(sext16(d)))
                 }
                 3 => {
                     let base = self.pc.wrapping_sub(2);
                     bus.idle(2);
                     let e = self.ext(bus)?;
-                    Ea::Mem(base.wrapping_add(self.index(e)))
+                    self.fault_adj = -4;
+                    Ea::Pc(base.wrapping_add(self.index(e)))
                 }
                 _ => match size {
                     Size::Byte => Ea::Imm(self.ext(bus)? as u32 & 0xFF),
@@ -225,6 +235,12 @@ impl M68k {
             Ea::D(r) => self.d[r] & size.mask(),
             Ea::A(r) => self.a[r] & size.mask(),
             Ea::Mem(a) => self.read_sized(bus, a, size)?,
+            Ea::Pc(a) => {
+                if size != Size::Byte && a & 1 != 0 {
+                    return Err(self.fail(a, true, true));
+                }
+                self.read_sized(bus, a, size)?
+            }
             Ea::Imm(v) => v,
         })
     }
@@ -239,7 +255,7 @@ impl M68k {
             }
             Ea::A(r) => self.a[r] = v,
             Ea::Mem(a) => self.write_sized(bus, a, size, v)?,
-            Ea::Imm(_) => {}
+            Ea::Pc(_) | Ea::Imm(_) => {}
         }
         Ok(())
     }
@@ -463,8 +479,10 @@ impl M68k {
                 self.prefetch(bus)
             }
             Op::Unlk => {
-                self.a[7] = self.a[reg];
-                let v = self.pop32(bus)?;
+                self.fault_adj = 0;
+                let a = self.a[reg];
+                let v = self.rd32(bus, a)?;
+                self.a[7] = a.wrapping_add(4);
                 self.a[reg] = v;
                 self.prefetch(bus)
             }
@@ -536,14 +554,17 @@ impl M68k {
                 }
             }
             Op::Jmp => {
+                // a fault at the target stacks the address after JMP's opcode
+                let back = self.pc.wrapping_sub(2);
                 let a = self.control_ea(bus, mode, reg, Ctl::Jump)?;
-                self.jump(bus, a)
+                self.jump_stacking(bus, a, back.wrapping_sub(a) as i32, |_, _| Ok(()))
             }
             Op::Jsr => {
                 let a = self.control_ea(bus, mode, reg, Ctl::Jump)?;
                 // the address after the instruction ((An) has no extension word)
                 let ret = if mode == 2 { self.pc.wrapping_sub(2) } else { self.pc };
-                self.jump_with(bus, a, |cpu, bus| cpu.push32(bus, ret))
+                // a fault at the target stacks the return address
+                self.jump_stacking(bus, a, ret.wrapping_sub(a) as i32, |cpu, bus| cpu.push32(bus, ret))
             }
             Op::Addq | Op::Subq => self.addq(bus, op, mode, reg),
             Op::Scc => {
@@ -570,11 +591,18 @@ impl M68k {
                 } else {
                     bus.idle(2);
                     let c = (self.d[reg] as u16).wrapping_sub(1);
-                    self.d[reg] = (self.d[reg] & 0xFFFF_0000) | c as u32;
                     if c != 0xFFFF {
+                        // the branch is fetched before the counter is written back, and its
+                        // fault stacks the address after the displacement
                         let target = self.pc.wrapping_sub(2).wrapping_add(sext16(self.irc as u32));
-                        self.jump(bus, target)
+                        let adj = self.pc.wrapping_sub(target) as i32;
+                        let r = self.jump_stacking(bus, target, adj, |_, _| Ok(()));
+                        if r.is_ok() {
+                            self.d[reg] = (self.d[reg] & 0xFFFF_0000) | c as u32;
+                        }
+                        r
                     } else {
+                        self.d[reg] = (self.d[reg] & 0xFFFF_0000) | c as u32;
                         bus.idle(2);
                         self.ext(bus)?;
                         self.prefetch(bus)
@@ -630,8 +658,9 @@ impl M68k {
             }
             Op::Cmpm => {
                 let size = Size::from_bits(op >> 6).unwrap();
-                let s = self.src(bus, 3, reg, size)?;
-                let d = self.src(bus, 3, rx, size)?;
+                self.fault_adj = 0;
+                let s = self.cmpm_read(bus, reg, size, true)?;
+                let d = self.cmpm_read(bus, rx, size, false)?;
                 self.sub_flags(s, d, 0, size, false, false);
                 self.prefetch(bus)
             }
@@ -819,6 +848,7 @@ impl M68k {
             _ => Size::Long,
         };
         let dmode = (op >> 6) & 7;
+        let src_mem = mode >= 2 && !(mode == 7 && reg == 4);
         let v = self.src(bus, mode, reg, size)?;
         match dmode {
             0 => {
@@ -829,7 +859,20 @@ impl M68k {
             4 => {
                 let n = if rx == 7 && size == Size::Byte { 2 } else { size.bytes() };
                 let a = self.a[rx].wrapping_sub(n);
-                self.flags_logic(v, size);
+                self.move_flags_before(v, size, src_mem, 4);
+                self.fault_adj = -2;
+                if size == Size::Long {
+                    // the prefetch read comes first but IR keeps the opcode until both words
+                    // are written, low word first; a fault leaves An as it was
+                    let next = self.fetch(bus)?;
+                    self.wr16(bus, a.wrapping_add(2), v as u16)?;
+                    self.wr16(bus, a, (v >> 16) as u16)?;
+                    self.a[rx] = a;
+                    self.flags_logic(v, size);
+                    self.ir = self.irc;
+                    self.irc = next;
+                    return Ok(());
+                }
                 self.prefetch(bus)?;
                 self.a[rx] = a;
                 match size {
@@ -837,26 +880,65 @@ impl M68k {
                         self.wr8(bus, a, v as u8);
                         Ok(())
                     }
-                    Size::Word => self.wr16(bus, a, v as u16),
-                    Size::Long => self.wr32_lo_first(bus, a, v),
+                    _ => self.wr16(bus, a, v as u16),
                 }
             }
-            7 if rx == 1 && mode >= 2 => {
+            7 if rx == 1 && src_mem => {
                 // (xxx).l after a memory source: the low address word is used from the queue,
                 // written to, and only then refilled
                 let hi = self.ext(bus)? as u32;
                 let a = hi << 16 | self.irc as u32;
-                self.flags_logic(v, size);
+                self.fault_adj = -2;
+                self.move_flags_before(v, size, src_mem, 8);
                 self.write(bus, Ea::Mem(a), size, v)?;
+                self.flags_logic(v, size);
                 self.irc = self.fetch(bus)?;
                 self.prefetch(bus)
             }
             _ => {
-                let ea = self.ea(bus, dmode, rx, size, false)?;
-                self.flags_logic(v, size);
+                // (An)+ steps An only once the write is done
+                let postinc = dmode == 3;
+                let ea = self.ea(bus, if postinc { 2 } else { dmode }, rx, size, false)?;
+                self.fault_adj = if dmode <= 3 { 0 } else { -2 };
+                self.move_flags_before(v, size, src_mem, if dmode == 7 { 7 + rx as u16 } else { dmode });
                 self.write(bus, ea, size, v)?;
+                if postinc {
+                    let n = if rx == 7 && size == Size::Byte { 2 } else { size.bytes() };
+                    self.a[rx] = self.a[rx].wrapping_add(n);
+                }
+                self.flags_logic(v, size);
                 self.prefetch(bus)
             }
+        }
+    }
+
+    /// MOVE's flags before its memory write: what a fault on the first write leaves behind (the
+    /// whole long's flags are set after the write). A byte or word has its final flags already.
+    /// A long from a register or an immediate leaves them alone for (An) and (An)+, takes N and Z
+    /// from the long but keeps V and C for d16(An) and d8(An,Xn), and sets them all otherwise;
+    /// from memory it takes N and Z from the low word for (An), (An)+ and (xxx).l, and from the
+    /// long otherwise.
+    #[inline]
+    fn move_flags_before(&mut self, v: u32, size: Size, src_mem: bool, dst: u16) {
+        if size != Size::Long {
+            self.flags_logic(v, size);
+            return;
+        }
+        // dst: the destination's kind, 0-6 the mode, 7 (xxx).w, 8 (xxx).l
+        if !src_mem {
+            match dst {
+                2 | 3 => {}
+                5 | 6 => {
+                    let vc = self.sr & (sr::V | sr::C);
+                    self.flags_logic(v, size);
+                    self.sr |= vc;
+                }
+                _ => self.flags_logic(v, size),
+            }
+        } else if matches!(dst, 2 | 3 | 8) {
+            self.flags_logic(v & 0xFFFF, Size::Word);
+        } else {
+            self.flags_logic(v, size);
         }
     }
 
@@ -917,6 +999,7 @@ impl M68k {
     fn movem_to_mem<B: Bus>(&mut self, bus: &mut B, op: u16, mode: u16, reg: usize) -> R<()> {
         let size = if op & 0x40 != 0 { Size::Long } else { Size::Word };
         let mask = self.ext(bus)?;
+        self.fault_adj = 0;
         if mode == 4 {
             // registers stored from A7 down to D0
             let mut a = self.a[reg];
@@ -942,6 +1025,7 @@ impl M68k {
             return self.prefetch(bus);
         }
         let mut a = self.control_ea(bus, mode, reg, Ctl::Movem)?;
+        self.fault_adj = 0;
         for i in 0..16 {
             if mask & (1 << i) == 0 {
                 continue;
@@ -965,9 +1049,14 @@ impl M68k {
         let size = if op & 0x40 != 0 { Size::Long } else { Size::Word };
         let mask = self.ext(bus)?;
         let mut a = if mode == 3 { self.a[reg] } else { self.control_ea(bus, mode, reg, Ctl::Movem)? };
+        self.fault_adj = 0;
+        let program = mode == 7 && reg >= 2;
         for i in 0..16 {
             if mask & (1 << i) == 0 {
                 continue;
+            }
+            if program && a & 1 != 0 {
+                return Err(self.fail(a, true, true));
             }
             let v = match size {
                 Size::Word => {
@@ -1045,6 +1134,8 @@ impl M68k {
         if op_of(op) == Op::Bsr {
             let ret = if disp8 == 0 { self.pc } else { self.pc.wrapping_sub(2) };
             self.push32(bus, ret)?;
+            // BSR's fault stacks the target itself
+            return self.jump_stacking(bus, target, 0, |_, _| Ok(()));
         }
         self.jump(bus, target)
     }
@@ -1109,17 +1200,14 @@ impl M68k {
             }
             return Ok(());
         }
-        // -(Ay), -(Ax): longs are read low word first, and the low word is written before the
+        // -(Ay), -(Ax): a long is read low word first, An stepping down 2 before each word (so a
+        // fault on the low word leaves An 2 down), and the low word is written before the
         // prefetch, the high word after it
         bus.idle(2);
-        let n = if size == Size::Byte && reg == 7 { 2 } else { size.bytes() };
-        self.a[reg] = self.a[reg].wrapping_sub(n);
-        let sa = self.a[reg];
-        let s = self.read_desc(bus, sa, size)?;
-        let n = if size == Size::Byte && rx == 7 { 2 } else { size.bytes() };
-        self.a[rx] = self.a[rx].wrapping_sub(n);
+        self.fault_adj = 0;
+        let s = self.read_predec(bus, reg, size)?;
+        let d = self.read_predec(bus, rx, size)?;
         let da = self.a[rx];
-        let d = self.read_desc(bus, da, size)?;
         let r = if add { self.add_flags(s, d, x, size, true) } else { self.sub_flags(s, d, x, size, true, true) };
         if size == Size::Long {
             self.wr16(bus, da.wrapping_add(2), r as u16)?;
@@ -1131,17 +1219,44 @@ impl M68k {
         }
     }
 
-    /// Reads an operand, a long low word first (ADDX and SUBX's -(An)).
-    fn read_desc<B: Bus>(&mut self, bus: &mut B, addr: u32, size: Size) -> R<u32> {
+    /// CMPM's (An)+ read. For a long, the source's An steps 2 before each word (a fault leaves
+    /// it 2 up), the destination's only after both.
+    fn cmpm_read<B: Bus>(&mut self, bus: &mut B, r: usize, size: Size, source: bool) -> R<u32> {
         if size != Size::Long {
-            return self.read_sized(bus, addr, size);
+            if source {
+                return self.src(bus, 3, r, size);
+            }
+            let v = self.src(bus, 2, r, size)?;
+            let n = if size == Size::Byte && r == 7 { 2 } else { size.bytes() };
+            self.a[r] = self.a[r].wrapping_add(n);
+            return Ok(v);
         }
-        if addr & 1 != 0 {
-            return Err(self.fail(addr, true, false));
+        let a = self.a[r];
+        if source {
+            self.a[r] = a.wrapping_add(2);
         }
-        let lo = self.rd16(bus, addr.wrapping_add(2))? as u32;
-        let hi = self.rd16(bus, addr)? as u32;
+        let hi = self.rd16(bus, a)? as u32;
+        self.a[r] = a.wrapping_add(4);
+        let lo = self.rd16(bus, a.wrapping_add(2))? as u32;
         Ok(hi << 16 | lo)
+    }
+
+    /// ADDX and SUBX's -(An) read.
+    fn read_predec<B: Bus>(&mut self, bus: &mut B, r: usize, size: Size) -> R<u32> {
+        match size {
+            Size::Long => {
+                let a = self.a[r];
+                let lo = self.rd16(bus, a.wrapping_sub(2))? as u32;
+                let hi = self.rd16(bus, a.wrapping_sub(4))? as u32;
+                self.a[r] = a.wrapping_sub(4);
+                Ok(hi << 16 | lo)
+            }
+            _ => {
+                let n = if size == Size::Byte && r == 7 { 2 } else { size.bytes() };
+                self.a[r] = self.a[r].wrapping_sub(n);
+                self.read_sized(bus, self.a[r], size)
+            }
+        }
     }
 
     /// d + s + X in BCD, setting X, C, Z (cleared when non-zero), N and V.

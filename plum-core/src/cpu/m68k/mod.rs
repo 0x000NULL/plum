@@ -164,8 +164,9 @@ pub struct M68k {
     pub pending_trace: bool,
     /// The last address error (valid while one is being processed).
     pub fault: Fault,
-    /// The value the group 0 frame stacks as PC, set as the instruction runs.
-    fault_pc: u32,
+    /// The group 0 frame stacks `pc + fault_adj` as PC (pc as it stands at the fault): what
+    /// the 68000's microcode has in its PC register at that point. Set by each access path.
+    pub(crate) fault_adj: i32,
     /// Instructions executed (for tests and traces).
     pub instructions: u64,
 }
@@ -192,7 +193,7 @@ impl M68k {
             halted: false,
             pending_trace: false,
             fault: Fault::default(),
-            fault_pc: 0,
+            fault_adj: -2,
             instructions: 0,
         }
     }
@@ -290,7 +291,7 @@ impl M68k {
             return;
         }
         let trace = self.sr & sr::T != 0;
-        self.fault_pc = self.pc.wrapping_sub(2);
+        self.fault_adj = -2;
         self.instructions += 1;
         match self.execute(bus) {
             Ok(()) => {
@@ -423,53 +424,52 @@ impl M68k {
     #[inline]
     pub(crate) fn prefetch<B: Bus>(&mut self, bus: &mut B) -> R<()> {
         self.ir = self.irc;
-        self.fault_pc = self.pc;
         self.irc = self.fetch(bus)?;
         Ok(())
     }
 
     /// Continues at `target`: two program reads fill the queue. An odd target faults on the
-    /// first read.
+    /// first read, stacking the address of the word after the jump's opcode.
     pub(crate) fn jump<B: Bus>(&mut self, bus: &mut B, target: u32) -> R<()> {
-        self.pc = target;
-        self.irc = self.fetch(bus)?;
-        self.ir = self.irc;
-        self.fault_pc = self.pc;
-        self.irc = self.fetch(bus)?;
-        Ok(())
+        self.jump_with(bus, target, |_, _| Ok(()))
     }
 
-    /// A jump with `between` run after the first read (JSR and BSR push the return address there).
+    /// A jump with `between` run after the first read (JSR and BSR push the return address
+    /// there).
     pub(crate) fn jump_with<B: Bus>(&mut self, bus: &mut B, target: u32, between: impl FnOnce(&mut M68k, &mut B) -> R<()>) -> R<()> {
+        let back = self.pc.wrapping_sub(2).wrapping_sub(target) as i32;
+        self.jump_stacking(bus, target, back, between)
+    }
+
+    /// A jump whose fault stacks `pc + adj` (pc being the target).
+    pub(crate) fn jump_stacking<B: Bus>(
+        &mut self,
+        bus: &mut B,
+        target: u32,
+        adj: i32,
+        between: impl FnOnce(&mut M68k, &mut B) -> R<()>,
+    ) -> R<()> {
+        self.fault_adj = adj;
         self.pc = target;
         self.irc = self.fetch(bus)?;
         between(self, bus)?;
         self.ir = self.irc;
-        self.fault_pc = self.pc;
         self.irc = self.fetch(bus)?;
         Ok(())
     }
 
-    /// The same, with the 2 internal clocks between the two reads that exception processing and
-    /// RTE/RTS/RTR show.
+    /// The jump of exception processing: 2 internal clocks between the two reads.
     pub(crate) fn jump_slow<B: Bus>(&mut self, bus: &mut B, target: u32) -> R<()> {
+        self.fault_adj = -2;
         self.pc = target;
         self.irc = self.fetch(bus)?;
         self.ir = self.irc;
         bus.idle(2);
-        self.fault_pc = self.pc;
         self.irc = self.fetch(bus)?;
         Ok(())
     }
 
     // ---- exceptions ----
-
-    /// Pushes a word onto the supervisor stack (pre-decrement).
-    fn push16<B: Bus>(&mut self, bus: &mut B, v: u16) -> R<()> {
-        self.a[7] = self.a[7].wrapping_sub(2);
-        let sp = self.a[7];
-        self.wr16(bus, sp, v)
-    }
 
     /// Enters supervisor mode for an exception: returns the SR to stack.
     fn enter_supervisor(&mut self) -> u16 {
@@ -547,7 +547,7 @@ impl M68k {
     /// status word, access address high, in that write order), then vector 3.
     fn address_error<B: Bus>(&mut self, bus: &mut B) {
         let f = self.fault;
-        let pc = self.fault_pc;
+        let pc = self.pc.wrapping_add(self.fault_adj as u32);
         let ir = self.ir;
         let old = self.enter_supervisor();
         self.stopped = false;
