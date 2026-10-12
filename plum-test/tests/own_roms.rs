@@ -66,3 +66,46 @@ fn hello_reaches_its_main_loop() {
     assert!(be32(ram, 4) >= 1, "the main loop ran");
     assert!(!g.cpu.halted && !g.cpu.stopped);
 }
+
+/// The ROMs on the shared frame (tests/roms/common/plum.inc) and the checks each one runs: every
+/// ROM in bin/ but hello is listed, so a new one cannot go untested.
+const FRAMED: &[(&str, u16)] =
+    &[("vdp_dma.md", 12), ("vdp_int.md", 11), ("vdp_planes.md", 2), ("vdp_ports.md", 14), ("vdp_shadow.md", 0), ("vdp_sprites.md", 3)];
+
+fn be16(b: &[u8], at: usize) -> u16 {
+    u16::from_be_bytes([b[at], b[at + 1]])
+}
+
+/// Each framed ROM reaches 'DONE' within 10 seconds of frames, having run all its checks and
+/// failed none.
+#[test]
+fn framed_roms_pass() {
+    let mut on_disk: Vec<String> = std::fs::read_dir(plum_test::own_roms())
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|n| n.ends_with(".md") && n != "hello.md")
+        .collect();
+    on_disk.sort();
+    let listed: Vec<&str> = FRAMED.iter().map(|&(n, _)| n).collect();
+    assert_eq!(on_disk, listed, "list every framed ROM in FRAMED");
+
+    let mut failures = Vec::new();
+    for &(name, checks) in FRAMED {
+        let mut g = Genesis::new(Cart::load(&rom(name)).unwrap(), None);
+        let mut frames = 0;
+        while &g.sys.ram[8..12] != b"DONE" && frames < 600 {
+            g.run_frame();
+            frames += 1;
+        }
+        let ram = &g.sys.ram;
+        let (pass, fail, first, run) = (be16(ram, 4), be16(ram, 6), be16(ram, 0xC), be16(ram, 0xE));
+        let done = String::from_utf8_lossy(&ram[8..12]).into_owned();
+        if done != "DONE" || fail != 0 || run != checks || pass != checks {
+            failures.push(format!(
+                "{name}: '{done}' after {frames} frames, {pass}/{run} passed (want {checks}), first failing check {first}, exception vector {}",
+                be16(ram, 0x22)
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
