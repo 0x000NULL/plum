@@ -20,6 +20,10 @@ pub const LINE_CLOCKS: u64 = 3420;
 /// Scanlines per frame.
 pub const LINES_NTSC: u32 = 262;
 pub const LINES_PAL: u32 = 313;
+/// Master clocks without a TH falling edge after which a 6-button pad's counter starts again
+/// (about 1.5 ms).
+pub const TH_TIMEOUT: u64 = 80_000;
+
 /// Where in a line (master clocks from its start) the active display ends: H-blank, the
 /// H-interrupt.
 pub const HBLANK_AT: u64 = 2650;
@@ -75,6 +79,11 @@ pub struct System {
     /// The I/O ports' control registers ($A10009, $A1000B, $A1000D) and data latches.
     pub io_ctrl: [u8; 3],
     pub io_data: [u8; 3],
+    /// Ports 1 and 2 hold a 6-button pad (else a 3-button one).
+    pub six_button: [bool; 2],
+    /// A 6-button pad's TH counter (falling edges, 0-3) and the clock of its last falling edge.
+    th_count: [u8; 2],
+    th_edge: [u64; 2],
 }
 
 impl System {
@@ -111,6 +120,9 @@ impl System {
             pads: [0; 2],
             io_ctrl: [0; 3],
             io_data: [0x7F; 3],
+            six_button: [false; 2],
+            th_count: [0; 2],
+            th_edge: [0; 2],
         };
         s.reset_mapper();
         s
@@ -254,15 +266,36 @@ impl System {
         v
     }
 
-    /// A pad port's data register (3-button protocol; the 6-button TH counter lands at M5).
-    /// Lines the port drives as outputs read back the latch.
+    /// TH as a port's lines carry it: the latch where the port drives it, else pulled high.
+    fn th(&self, port: usize) -> bool {
+        self.io_ctrl[port] & 0x40 == 0 || self.io_data[port] & 0x40 != 0
+    }
+
+    /// A 6-button pad's TH counter now: it falls back to 0 when TH has not fallen for about
+    /// 1.5 ms (Sega's 6-button pad notes).
+    fn th_count(&self, port: usize) -> u8 {
+        if self.clock.saturating_sub(self.th_edge[port]) > TH_TIMEOUT { 0 } else { self.th_count[port] }
+    }
+
+    /// A pad port's data register. The 3-button pad answers by TH: high, C B RIGHT LEFT DOWN UP;
+    /// low, START A 0 0 DOWN UP. The 6-button pad counts TH's falling edges: after the second,
+    /// TH low reads START A 0 0 0 0 (how a game knows it) and TH high C B MODE X Y Z; after the
+    /// third, TH low reads START A 1 1 1 1; the fourth starts again. Lines the port drives as
+    /// outputs read back the latch.
     fn pad_read(&self, port: usize) -> u8 {
         let latch = self.io_data[port];
         let out = self.io_ctrl[port] & 0x7F;
-        let th = if out & 0x40 != 0 { latch & 0x40 != 0 } else { true };
+        let th = self.th(port);
         let b = if port < 2 { self.pads[port] } else { 0 };
-        // active low; TH high: C B RIGHT LEFT DOWN UP, TH low: START A 0 0 DOWN UP
-        let held = if th { b & 0x3F } else { (b & 0x03) | 0x0C | (b >> 2) & 0x30 };
+        let count = if port < 2 && self.six_button[port] { self.th_count(port) } else { 0 };
+        // active low (held reads 0)
+        let held = match (th, count) {
+            (true, 2) => (b >> 8 & 0x0F) | (b & 0x30),
+            (true, _) => b & 0x3F,
+            (false, 2) => (b >> 2 & 0x30) | 0x0F,
+            (false, 3) => b >> 2 & 0x30,
+            (false, _) => (b & 0x03) | 0x0C | (b >> 2) & 0x30,
+        };
         let input = (!held as u8 & 0x3F) | if th { 0x40 } else { 0 };
         (latch & out) | (input & !out)
     }
@@ -281,6 +314,22 @@ impl System {
     }
 
     fn io_write(&mut self, addr: u32, v: u8) {
+        let port = match addr & 0x1F {
+            0x02..=0x05 => Some((addr as usize & 0x1F) / 2 - 1),
+            0x08..=0x0B => Some((addr as usize & 0x1F) / 2 - 4),
+            _ => None,
+        };
+        let before = port.map(|p| self.th(p));
+        self.io_latch(addr, v);
+        if let (Some(p), Some(true)) = (port, before)
+            && !self.th(p)
+        {
+            self.th_count[p] = (self.th_count(p) + 1) & 3;
+            self.th_edge[p] = self.clock;
+        }
+    }
+
+    fn io_latch(&mut self, addr: u32, v: u8) {
         match addr & 0x1F {
             0x02 | 0x03 => self.io_data[0] = v,
             0x04 | 0x05 => self.io_data[1] = v,
@@ -700,6 +749,35 @@ mod tests {
         assert_eq!(s.read8(0x00_0400), 0x10);
         s.reset_mapper();
         assert_eq!(s.read8(0x38_0400), 0x17);
+    }
+
+    /// Writes TH for port 1 (as an output) and reads the port.
+    fn th_read(s: &mut System, th: bool) -> u8 {
+        s.write8(0xA1_0003, if th { 0x40 } else { 0 });
+        s.read8(0xA1_0003) & 0x3F
+    }
+
+    #[test]
+    fn the_six_button_pad_answers_its_th_sequence() {
+        let mut s = system(rom_with(b"U", None), 0x8_0000);
+        s.write8(0xA1_0009, 0x40); // TH an output
+        s.pads[0] = 1 << 8 | 1 << 11 | 1 << 6; // Z, MODE, A
+        // a 3-button pad never shows the extra buttons
+        for _ in 0..4 {
+            assert_eq!(th_read(&mut s, true), 0x3F);
+            assert_eq!(th_read(&mut s, false), 0x3F & !0x10 & !0x0C, "A held; bits 2-3 low");
+        }
+        s.six_button[0] = true;
+        s.clock += TH_TIMEOUT + 1;
+        let seq: Vec<u8> = (0..4).flat_map(|_| [th_read(&mut s, true), th_read(&mut s, false)]).collect();
+        assert_eq!(
+            seq,
+            vec![0x3F, 0x23, 0x3F, 0x20, 0x36, 0x2F, 0x3F, 0x23],
+            "normal, normal, the 0000 marker, then MODE X Y Z (Z, MODE held), 1111, normal again"
+        );
+        // the counter times out
+        s.clock += TH_TIMEOUT + 1;
+        assert_eq!((th_read(&mut s, true), th_read(&mut s, false)), (0x3F, 0x23));
     }
 
     #[test]

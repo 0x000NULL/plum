@@ -120,6 +120,9 @@ impl Genesis {
             frame: 0,
             resample: Resampler::default(),
         };
+        // a 6-button pad in both ports when the cart says it supports one (header $190 has '6')
+        let six = g.sys.cart.header.devices.contains('6');
+        g.sys.six_button = [six; 2];
         g.reset();
         g
     }
@@ -256,6 +259,14 @@ impl Genesis {
         out.reserve(w * h * 4);
         for p in &self.sys.vdp.frame[..w * h] {
             out.extend_from_slice(&p.to_le_bytes());
+        }
+    }
+
+    /// Plugs a 6-button pad (true) or a 3-button pad into `port` (0 or 1). The default is a
+    /// 6-button pad where the cart's header lists one, else a 3-button pad.
+    pub fn set_six_button(&mut self, port: usize, six: bool) {
+        if port < 2 {
+            self.sys.six_button[port] = six;
         }
     }
 
