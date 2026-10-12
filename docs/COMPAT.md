@@ -10,7 +10,14 @@ held on a full FIFO, on a read and through a 68000-to-VDP DMA, fill and copy pac
 stale FIFO data in the bits CRAM and VSRAM do not store, the status register's FIFO bits and
 open-bus bits, the HV counter latch. Nemesis' VDP FIFO Testing ROM: 121/122 (was 49). The
 pinned title checkpoints move with the timing (animation phases, the SSF2 opponent's draw, NBA
-Jam's intro 40 frames later); re-pinned only after review.
+Jam's intro 40 frames later, its acclaim shot moved from frame 900 to 940); all 14 re-pinned
+after review. Plum's own ROMs changed with it, because they assumed what the
+hardware does not do: `vdp_dma` read VRAM and set the auto-increment right after a fill and a
+copy (it now waits for DMA busy to clear, as the Software Manual requires); `vdp_ports` wrote
+register 15 between a read command and the read (a register write clears the code register's
+target bits; it now sets the increment first); `vdp_int` unmasked the H-int right after printing
+a check, which now takes lines (it now unmasks at the start of a line). Their screens and check
+counts are unchanged.
 
 **Summary (2026-10-12, M5):** Sega's bank mapper (Super Street Fighter II), the
 24Cxx serial EEPROM (NBA Jam Tournament Edition), the 6-button pad and PAL; every exit title

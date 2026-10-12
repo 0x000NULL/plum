@@ -11,7 +11,7 @@
 name = "sonic2"
 file = "Sonic The Hedgehog 2 (World) (Rev B).md"
 boot = { ssp = "fffffe00", pc = "00000206" }
-shot = [{ frame = 900, name = "title", hash = "739571602f96ad4e" }]
+shot = [{ frame = 900, name = "title", hash = "16dc869245245a6e" }]
 
 [[title]]
 name = "sor2"
@@ -37,10 +37,10 @@ boot = { ssp = "ffff4ff0", pc = "00000220" }
 input = "ps4-save.toml"
 reboot_at = 7800
 shot = [
-    { frame = 7580, name = "file-saved", hash = "67d66be853f38936" },
+    { frame = 7580, name = "file-saved", hash = "f2a2af0ae9c4673b" },
     { frame = 8460, name = "continue-menu", hash = "c7f4349f57a7ebdc" },
     { frame = 8560, name = "file-select", hash = "c1becbb64c13d05f" },
-    { frame = 8800, name = "continued", hash = "89b436c40c48fb9b" },
+    { frame = 8800, name = "continued", hash = "b24add3fd98fc78f" },
 ]
 
 # M3: played on the 3-button pad into Emerald Hill Zone (tests/inputs/sonic2-play.toml): the
@@ -51,10 +51,10 @@ file = "Sonic The Hedgehog 2 (World) (Rev B).md"
 boot = { ssp = "fffffe00", pc = "00000206" }
 input = "sonic2-play.toml"
 shot = [
-    { frame = 950, name = "title-card", hash = "25fbd76ec6e9d8fd" },
-    { frame = 1200, name = "run", hash = "d115764a6dc65736" },
+    { frame = 950, name = "title-card", hash = "bc8686b98d80826d" },
+    { frame = 1200, name = "run", hash = "d32c4c77b1c4ea12" },
     { frame = 1400, name = "bridge", hash = "15a876020ef53832" },
-    { frame = 2000, name = "rings-again", hash = "321a357910063445" },
+    { frame = 2000, name = "rings-again", hash = "672c7ccac28750a8" },
 ]
 
 # M5 (reviewed and pinned 2026-10-12): Sega's bank mapper (5 MB; its ROM check pages banks 8 and 9 in), the title, and the
@@ -65,21 +65,22 @@ file = "Super Street Fighter II (USA).md"
 boot = { ssp = "fffffc00", pc = "00003aaa" }
 input = "ssf2-six.toml"
 shot = [
-    { frame = 2400, name = "title", hash = "43a2a85b8dddedf8" },
+    { frame = 2400, name = "title", hash = "c9a08813950f45fe" },
     { frame = 3150, name = "player-select", hash = "de338e8b2d145e9f" },
-    { frame = 3899, name = "fight", hash = "a3510316ae35f540" },
-    { frame = 3912, name = "z-punch", hash = "23616a41063f8557" },
+    { frame = 3899, name = "fight", hash = "7f9e6d3eec0c4fd5" },
+    { frame = 3912, name = "z-punch", hash = "cd4a273cc74cac41" },
 ]
 
-# M5 (reviewed and pinned 2026-10-12): the EEPROM (24C08 on $200000/$200001) passes its boot check; the title and the attract.
+# M5 (reviewed and pinned 2026-10-12; re-pinned at M7 after the VDP FIFO timing, the acclaim shot
+# moved from frame 900 to 940): the EEPROM (24C08 on $200000/$200001) passes its boot check; the title and the attract.
 [[title]]
 name = "nba-jam-te"
 file = "NBA Jam - Tournament Edition (World).md"
 boot = { ssp = "00fffffe", pc = "00000200" }
 shot = [
-    { frame = 900, name = "acclaim", hash = "47d0efde2dea98c2" },
-    { frame = 2400, name = "title", hash = "40d88f79e7f42c66" },
-    { frame = 3000, name = "attract", hash = "cc0b08803887c50d" },
+    { frame = 940, name = "acclaim", hash = "471181c58ef8718f" },
+    { frame = 2400, name = "title", hash = "6ffd2501fe30be40" },
+    { frame = 3000, name = "attract", hash = "48fff4fb13f3e664" },
 ]
 
 # M5 (reviewed and pinned 2026-10-12): the title screen.
@@ -100,5 +101,5 @@ boot = { ssp = "fffffe00", pc = "00000206" }
 region = "europe"
 pal = true
 shot = [
-    { frame = 1000, name = "title", hash = "dc8fb9b4f5ea7729" },
+    { frame = 1000, name = "title", hash = "dc3d9097fabfc934" },
 ]
