@@ -1,0 +1,27 @@
+# Commercial-title checkpoints, run by plum-test/tests/compat.rs from PLUM_ROMS (read only;
+# skipped when unset). Each cart is sha1-checked against PLUM_ROMS/MANIFEST first; `boot` pins
+# the reset vectors (SSP, PC) and `pal` the region's frame (313 lines, else 262). Shots are xxh3
+# frame hashes after scripted input (tests/inputs/), pinned only after the reviewer has
+# reviewed the PNGs; until then a shot has no `hash` and is listed as unpinned. The PNGs are never
+# committed (game art). PLUM_COMPAT_RECORD=1 writes them to target/compat/.
+
+# M2 exit: the title screens of Sonic 2, Streets of Rage 2 and Gunstar Heroes.
+[[title]]
+name = "sonic2"
+file = "Sonic The Hedgehog 2 (World) (Rev B).md"
+boot = { ssp = "fffffe00", pc = "00000206" }
+shot = [{ frame = 900, name = "title" }]
+
+[[title]]
+name = "sor2"
+file = "Streets of Rage 2 (USA).md"
+boot = { ssp = "00000000", pc = "00000208" }
+input = "sor2-skip-intro.toml"
+shot = [{ frame = 1200, name = "title" }]
+
+[[title]]
+name = "gunstar"
+file = "Gunstar Heroes (USA).md"
+boot = { ssp = "ffffff00", pc = "00000200" }
+input = "gunstar-skip-intro.toml"
+shot = [{ frame = 1400, name = "title" }]

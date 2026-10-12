@@ -1,0 +1,5 @@
+# Streets of Rage 2: START during the story skips to the title screen.
+[[step]]
+at = 1000
+buttons = ["START"]
+frames = 6

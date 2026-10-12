@@ -1,0 +1,48 @@
+# Screen goldens for Plum's own test ROMs (tests/roms, MIT), run by plum-test/tests/golden.rs on
+# every push. Each picture's xxh3 at each shot frame must match. A hash is pinned only after the
+# reviewer has reviewed the PNG; until then the shot has no `hash` and is listed as
+# unpinned (PLUM_GOLDEN_RECORD=1 writes every shot to target/golden/).
+
+[[rom]]
+name = "hello"
+path = "tests/roms/bin/hello.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+[[rom]]
+name = "vdp_ports"
+path = "tests/roms/bin/vdp_ports.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+[[rom]]
+name = "vdp_dma"
+path = "tests/roms/bin/vdp_dma.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+[[rom]]
+name = "vdp_int"
+path = "tests/roms/bin/vdp_int.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+# Plane B's line H-scroll triangle wave, plane A's 2-cell V-scroll, the window from row 24. The
+# window's text cells are transparent around the glyphs, so plane B shows through them there.
+[[rom]]
+name = "vdp_planes"
+path = "tests/roms/bin/vdp_planes.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+[[rom]]
+name = "vdp_sprites"
+path = "tests/roms/bin/vdp_sprites.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]
+
+[[rom]]
+name = "vdp_shadow"
+path = "tests/roms/bin/vdp_shadow.md"
+frames = 120
+shot = [{ frame = 120, name = "screen" }]

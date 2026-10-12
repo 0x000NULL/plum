@@ -1,0 +1,5 @@
+# Gunstar Heroes: START during the story skips to the title screen.
+[[step]]
+at = 1100
+buttons = ["START"]
+frames = 6
