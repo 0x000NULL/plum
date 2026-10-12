@@ -5,15 +5,33 @@ edition.workspace = true
 license.workspace = true
 authors.workspace = true
 rust-version.workspace = true
-description = "Plum, the desktop player for plum-core."
+description = "Plum, the desktop player for plum-core: one picture, library, backup RAM, input, bench (pure Rust: minifb + cpal + gilrs, on the fruit-basket crates)."
 
 [[bin]]
 name = "plum"
 path = "src/main.rs"
 
 [dependencies]
+basket-app = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }
+basket-ui = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }
 plum-core = { path = "../plum-core", features = ["savestate"] }
 plum-test = { path = "../plum-test" }
 anyhow = "1"
+chrono = "0.4"
 clap = { version = "4", features = ["derive"] }
+minifb = "0.29"
+gilrs = "0.11"
+tiny-skia = "0.12"
+dirs = "7"
+toml = "1"
+serde = { version = "1", features = ["derive"] }
 png = "0.18"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_UI_WindowsAndMessaging"] }
+
+[dev-dependencies]
+basket-ui = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0", features = ["testing"] }
+
+[build-dependencies]
+basket-build = { git = "https://github.com/0x000NULL/fruit-basket", tag = "v0.6.0" }

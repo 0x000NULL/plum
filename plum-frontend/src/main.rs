@@ -1,52 +1,83 @@
-//! Plum: Fruit Basket No. 11, a Genesis / Mega Drive emulator. The desktop player for plum-core.
+//! Plum: Fruit Basket No. 11, a Genesis / Mega Drive emulator. The desktop player for plum-core:
+//! minifb window, cpal audio, gilrs gamepads, and the GUI of the Fruit Basket emulators (library,
+//! the game window with its pause panel, save states, settings) on the shared `fruit-basket`
+//! crates.
 //!
-//! M0 has the headless paths only; the windowed player (library, game window, save states,
-//! settings, couch mode on the fruit-basket crates) lands at M3.
+//! Layout: `app` (screens and the game session), `ui` (basket-ui: window-resolution rendering),
+//! `window` (minifb, input snapshot, full screen), `input` (pad 1's button mask), `glue`
+//! (plum-core behind the generic traits: the 4:3 picture, the cart's battery RAM), `pixels`
+//! (BGR555 and the brand marks), `debug_ui` (hotkeys, register dump, screenshots, title bar),
+//! `config` (CLI + constants).
 //!
 //! `--headless --frames N [--input s.toml] [--dump out.png] <cart>` runs without a window and
 //! prints the frame hash (`plum-test`'s; exit code 0, or 2 on an error); `--bench N [--input
 //! s.toml] <cart>` measures the core's speed in one line: `bench <title> frames=N fps=F speed=Sx
 //! worst=Wms worst60=Wms p99=Wms p999=Wms hash=H` (worst60, p99 and p999 over frames 61..N).
+//! Judge speed only under `--profile dist`.
+//!
+//! Default keys (pad 1): Z X C = A B C, A S D = X Y Z, Enter = START, Right Shift = MODE,
+//! arrows = D-pad. Esc pause; F5 save state; F7 load state; Tab fast forward; F11 full screen;
+//! F2 save states; F4 reset; F6 write the battery RAM now; N frame step (paused); Backspace
+//! (held) rewind; F10 dump registers; F12 screenshot. Gamepad: the bottom row A B C on West,
+//! South and East (left to right, as on the Genesis pad), the top row X Y Z on the left bumper,
+//! North and the right bumper, Start = START, Select (Back) = MODE, D-pad (or the left stick).
+//! Guide, or MODE+START held a second, opens the pause menu. Keys and pad buttons are
+//! rebindable in Settings.
+//!
+//! A cart's battery RAM is `<data dir>/plum/saves/<cart stem>.srm` (`%APPDATA%\plum\saves` on
+//! Windows). Nothing is written beside the carts but the save states the launcher contract names
+//! there (`<stem>.sN.state`/`.png`).
+
+mod app;
+mod brand;
+mod config;
+mod debug_ui;
+mod glue;
+mod input;
+mod overlay;
+mod pixels;
+mod render_tests;
+mod rewind;
+mod screens;
+mod settings;
+mod window;
+
+// the generic half of the frontend (fruit-basket), under the module names Crabapple uses
+use basket_app::{audio, icon, library, pacing, prefs, saves, slots};
+use basket_ui as ui;
 
 use anyhow::{Result, anyhow};
 use clap::Parser;
-use std::path::PathBuf;
+use config::Cli;
 use std::process::ExitCode;
 use std::time::Instant;
 
-#[derive(Parser)]
-#[command(name = "plum", about = "Plum, a Genesis / Mega Drive emulator (Fruit Basket No. 11)")]
-struct Cli {
-    /// A cart image (.md, .gen, .smd, or one of them in a .zip).
-    rom: Option<PathBuf>,
-    /// Run without a window: --frames, then print the frame hash.
-    #[arg(long)]
-    headless: bool,
-    /// Frames to run headless.
-    #[arg(long, default_value_t = 60)]
-    frames: u32,
-    /// With --headless: write the last frame as a PNG.
-    #[arg(long)]
-    dump: Option<PathBuf>,
-    /// Input script (TOML, plum-test's format).
-    #[arg(long)]
-    input: Option<PathBuf>,
-    /// Measure the core's speed over N frames.
-    #[arg(long)]
-    bench: Option<u32>,
-    /// Accepted for the launcher contract; there is no sound yet.
-    #[arg(long)]
-    no_audio: bool,
+/// macOS: ask the scheduler for the performance cores. The emulation runs on this thread, and
+/// at the default QoS it can be parked on an efficiency core or preempted for tens of
+/// milliseconds. The iOS app's emulation thread does the same.
+#[cfg(target_os = "macos")]
+fn performance_cores() {
+    unsafe extern "C" {
+        fn pthread_set_qos_class_self_np(qos_class: u32, relative_priority: i32) -> i32;
+    }
+    const QOS_CLASS_USER_INTERACTIVE: u32 = 0x21;
+    // SAFETY: plain FFI call on the current thread with constant arguments.
+    let r = unsafe { pthread_set_qos_class_self_np(QOS_CLASS_USER_INTERACTIVE, 0) };
+    if r != 0 {
+        eprintln!("warning: could not raise the thread's QoS ({r})");
+    }
 }
 
 fn main() -> ExitCode {
+    #[cfg(target_os = "macos")]
+    performance_cores();
     let cli = Cli::parse();
     let r = if cli.headless {
         headless(&cli)
     } else if cli.bench.is_some() {
         bench(&cli)
     } else {
-        Err(anyhow!("the windowed player arrives at M3: use --headless or --bench"))
+        run(&cli)
     };
     match r {
         Ok(()) => ExitCode::from(0),
@@ -77,22 +108,27 @@ fn headless(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
-/// `--bench N`: N frames unpaced (the picture taken every frame, as when playing), then one line.
+/// `--bench N`: N frames unpaced (the picture taken and the sound drained every frame, as when
+/// playing), then one line: title, frames, emulated fps, speed against the console, the worst
+/// frame time (overall and after frame 60), the 99th and 99.9th percentile frame times after
+/// frame 60, the frame hash.
 fn bench(cli: &Cli) -> Result<()> {
     let rom = cli.rom.as_ref().ok_or_else(|| anyhow!("--bench needs a cart image"))?;
     let frames = cli.bench.unwrap_or(600);
-    let mut g = plum_test::open(rom)?;
+    let mut console = glue::Console::open(rom)?;
     let script = input_script(cli)?;
-    let mut px = Vec::new();
+    let mut sound = Vec::new();
     let (mut worst, mut worst60) = (0f64, 0f64);
     let mut steady = Vec::with_capacity(frames as usize);
     let t0 = Instant::now();
     let mut last = t0;
     for f in 1..=frames {
-        g.set_buttons(0, script.buttons(1, f - 1)?);
-        g.set_buttons(1, script.buttons(2, f - 1)?);
-        g.run_frame();
-        g.display_rgba(&mut px);
+        // plum-test's frame numbering: frame f's buttons come from script frame f - 1.
+        console.set_buttons(script.buttons(1, f - 1)?);
+        console.g.set_buttons(1, script.buttons(2, f - 1)?);
+        console.run_frame();
+        console.drain_audio(&mut sound);
+        sound.clear();
         let now = Instant::now();
         let dt = (now - last).as_secs_f64();
         worst = worst.max(dt);
@@ -112,16 +148,58 @@ fn bench(cli: &Cli) -> Result<()> {
         steady[i] * 1000.0
     };
     let title = rom.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let hz = if g.sys.region.pal() { 50.0 } else { 59.922_743 };
     println!(
         "bench {title:?} frames={frames} fps={:.1} speed={:.2}x worst={:.2}ms worst60={:.2}ms p99={:.2}ms p999={:.2}ms hash={:016x}",
         frames as f64 / dt,
-        frames as f64 / dt / hz,
+        frames as f64 / dt / config::fps(console.pal()),
         worst * 1000.0,
         worst60 * 1000.0,
         pct(0.99),
         pct(0.999),
-        plum_test::frame_hash(&g)
+        plum_test::frame_hash(&console.g)
     );
+    Ok(())
+}
+
+/// The windowed player.
+fn run(cli: &Cli) -> Result<()> {
+    let mut app = app::App::new(cli)?;
+    let (w, h) = app.initial_window_size();
+    let title = match &app.session {
+        Some(s) => s.title(),
+        None => config::APP_NAME.to_string(),
+    };
+    if app.session.is_none() {
+        println!("library: {} folder(s)", app.library.folders().len());
+    }
+    let mut video = if cli.fullscreen { window::Video::new_fullscreen(&title, w, h)? } else { window::Video::new(&title, w, h)? };
+    video.set_brand_icon(app::App::cache_dir().as_deref());
+    let (vw, vh) = video.size();
+    println!("window: {vw}x{vh}{}", if cli.fullscreen { " (fullscreen)" } else { "" });
+    let mut pads = basket_app::pads::Gamepads::new(app.settings.ports());
+
+    while video.is_open() && !app.quit {
+        let polls = pads.poll_ports(&[&app.padmap]);
+        let input = video.gather_input(&app.keymap, &polls, Instant::now());
+        app.update(&input, &video)?;
+        if app.quit {
+            break;
+        }
+        if app.fullscreen_request {
+            app.fullscreen_request = false;
+            let on = !video.is_fullscreen();
+            if let Err(e) = video.set_fullscreen(on) {
+                eprintln!("full screen: {e:#}");
+            }
+        }
+        if app.settings_dirty {
+            app.apply_settings();
+            pads.set_ports(app.settings.ports());
+        }
+        app.render(&mut video)?;
+        app.pace();
+    }
+    let size = video.windowed_size();
+    app.shutdown(size);
     Ok(())
 }
