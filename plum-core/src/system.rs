@@ -39,6 +39,10 @@ pub struct System {
     pub sram_mapped: bool,
     /// $A130F1 bit 1: the backup RAM ignores writes.
     pub sram_protected: bool,
+    /// Sega's bank mapper (carts over 4 MB, Super Street Fighter II): the 512 KB bank each of the
+    /// eight 512 KB slots of $000000-$3FFFFF shows, written to $A130F3-$A130FF for slots 1-7
+    /// (slot 0 stays bank 0).
+    pub banks: [u8; 8],
     /// 64 KB of 68000 work RAM at $FF0000 (mirrored from $E00000).
     pub ram: Vec<u8>,
     /// The Z80's 8 KB.
@@ -82,6 +86,7 @@ impl System {
             sram_dirty: false,
             sram_mapped: false,
             sram_protected: false,
+            banks: [0, 1, 2, 3, 4, 5, 6, 7],
             cart,
             ram: vec![0; 0x10000],
             zram: vec![0; 0x2000],
@@ -145,6 +150,27 @@ impl System {
     pub fn reset_mapper(&mut self) {
         self.sram_mapped = self.cart.header.sram.is_some_and(|d| self.cart.rom.len() as u32 <= (d.start & !1));
         self.sram_protected = false;
+        self.banks = [0, 1, 2, 3, 4, 5, 6, 7];
+    }
+
+    /// Whether the cart has Sega's bank mapper: more ROM than the 4 MB window.
+    fn banked(&self) -> bool {
+        self.cart.rom.len() > 0x40_0000
+    }
+
+    /// A bank register write ($A130F3 + 2 (n - 1) for slot n).
+    fn bank_write(&mut self, addr: u32, v: u8) {
+        if self.banked() {
+            let slot = ((addr & 0xF) >> 1) as usize;
+            if slot > 0 {
+                self.banks[slot] = v & 0x3F;
+            }
+        }
+    }
+
+    /// The ROM offset a 68000 cart address reads, through the bank mapper.
+    fn rom_offset(banks: &[u8; 8], banked: bool, addr: u32) -> usize {
+        if banked { (banks[(addr >> 19 & 7) as usize] as usize) << 19 | (addr & 0x7_FFFF) as usize } else { addr as usize }
     }
 
     /// $A130F1, the mapper register: bit 0 puts the backup RAM on the bus, bit 1 protects it.
@@ -190,7 +216,7 @@ impl System {
         {
             return self.sram_index(addr).map_or(0xFF, |i| self.sram[i]);
         }
-        self.cart.rom.get(addr as usize).copied().unwrap_or(0xFF)
+        self.cart.rom.get(Self::rom_offset(&self.banks, self.banked(), addr)).copied().unwrap_or(0xFF)
     }
 
     fn cart16(&self, addr: u32) -> u16 {
@@ -269,7 +295,7 @@ impl System {
     }
 
     fn rom16(&self, addr: u32) -> u16 {
-        let a = addr as usize;
+        let a = Self::rom_offset(&self.banks, self.banked(), addr);
         let rom = &self.cart.rom;
         if a + 1 < rom.len() { (rom[a] as u16) << 8 | rom[a + 1] as u16 } else { 0xFFFF }
     }
@@ -340,6 +366,7 @@ impl System {
                 self.write8(addr | 1, v as u8);
             }
             0xA1_30F0 => self.mapper_write(v as u8),
+            0xA1_30F2..=0xA1_30FE => self.bank_write(addr | 1, v as u8),
             0xA0_0000..=0xA0_FFFF => self.write8(addr, (v >> 8) as u8),
             0xA1_0000..=0xA1_001F => self.io_write(addr, v as u8),
             0xA1_1100 => self.z80_busreq = v & 0x0100 != 0,
@@ -364,6 +391,7 @@ impl System {
                 }
             }
             0xA1_30F1 => self.mapper_write(v),
+            0xA1_30F3..=0xA1_30FF if addr & 1 != 0 => self.bank_write(addr, v),
             0xA0_0000..=0xA0_FFFF => {
                 if self.z80_bus_held() {
                     match addr & 0xFFFF {
@@ -414,11 +442,11 @@ impl System {
     /// as long as the transfer takes (MacDonald: per line, 18 bytes in active display and 205 in
     /// blanking in H40, 16 and 167 in H32; M7 times it word by word).
     fn run_bus_dma(&mut self, source: u32, words: u32) {
-        let (cart, ram) = (&self.cart, &self.ram);
+        let (cart, ram, banks, banked) = (&self.cart, &self.ram, &self.banks, self.banked());
         let read = |a: u32| -> u16 {
             match a {
                 0x00_0000..=0x3F_FFFF => {
-                    let a = a as usize;
+                    let a = Self::rom_offset(banks, banked, a);
                     if a + 1 < cart.rom.len() { (cart.rom[a] as u16) << 8 | cart.rom[a + 1] as u16 } else { 0xFFFF }
                 }
                 0xE0_0000..=0xFF_FFFF => {
@@ -625,6 +653,25 @@ mod tests {
         s.write16(0x20_0010, 0xBEEF);
         assert_eq!(s.read16(0x20_0010), 0xBEEF);
         assert_eq!(&s.sram[0x10..0x12], &[0xBE, 0xEF]);
+    }
+
+    #[test]
+    fn the_bank_mapper_pages_512_kb_slots() {
+        let mut rom = rom_with(b"U", None);
+        rom.resize(0x50_0000, 0);
+        for bank in 0..10u32 {
+            rom[(bank << 19) as usize + 0x400] = bank as u8 + 0x10;
+        }
+        let mut s = System::new(Cart::load(&rom).unwrap(), Region::Americas);
+        assert_eq!(s.read8(0x38_0400), 0x17, "identity at reset");
+        s.write8(0xA1_30FF, 9);
+        assert_eq!(s.read8(0x38_0400), 0x19);
+        s.write16(0xA1_30FC, 8);
+        assert_eq!(s.read16(0x30_0400), 0x1800);
+        s.write8(0xA1_30F1, 1); // the backup RAM register is not a bank register
+        assert_eq!(s.read8(0x00_0400), 0x10);
+        s.reset_mapper();
+        assert_eq!(s.read8(0x38_0400), 0x17);
     }
 
     #[test]
