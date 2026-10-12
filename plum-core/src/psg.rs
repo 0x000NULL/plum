@@ -14,8 +14,9 @@
 /// Master clocks per PSG tick (the Z80's 15, then 16).
 pub const MASTER_PER_TICK: u64 = 15 * 16;
 
-/// Amplitudes for attenuations 0-15 (2 dB steps; 15 is silence).
-const VOLUME: [i32; 16] = [1600, 1271, 1010, 802, 637, 506, 402, 319, 254, 201, 160, 127, 101, 80, 64, 0];
+/// Amplitudes for attenuations 0-15 (2 dB steps; 15 is silence): a full channel is three
+/// quarters of a full FM channel in the mix.
+const VOLUME: [i32; 16] = [3072, 2440, 1938, 1540, 1223, 971, 772, 613, 487, 387, 307, 244, 194, 154, 122, 0];
 
 #[derive(Clone, Debug)]
 #[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]

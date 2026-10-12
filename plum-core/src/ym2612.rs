@@ -138,8 +138,8 @@ impl Ym2612 {
                 r += o;
             }
         }
-        // six channels of 9 bits (and the ladder) fit in 16 bits with room for the PSG
-        self.out.push([(l * 6) as i16, (r * 6) as i16]);
+        // a full channel is 4 KB of 16 bits; six at once (rare) fill it, the PSG on top clips
+        self.out.push([(l * 16).clamp(i16::MIN as i32, i16::MAX as i32) as i16, (r * 16).clamp(i16::MIN as i32, i16::MAX as i32) as i16]);
     }
 
     /// Drops the oldest samples when the frontend has not taken them for a while.
