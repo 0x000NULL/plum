@@ -13,6 +13,7 @@ use cpu::z80::Z80;
 use system::{HBLANK_AT, LINE_CLOCKS, System, Z80_DIVIDER};
 
 /// A Genesis with a cartridge in.
+#[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]
 pub struct Genesis {
     pub cpu: M68k,
     pub z80: Z80,
@@ -23,7 +24,53 @@ pub struct Genesis {
     pub frame: u64,
 }
 
+#[cfg(feature = "savestate")]
 impl Genesis {
+    /// The machine's state (bincode). The cart's ROM and backup RAM are not part of it.
+    pub fn save_state(&self) -> Vec<u8> {
+        bincode::serialize(self).expect("a Genesis always serializes")
+    }
+
+    /// Restores a [`Genesis::save_state`] state made with the same cart, keeping the cart's ROM
+    /// and its backup RAM (a load never rolls a save back). The picture is blank until the next
+    /// frame.
+    pub fn load_state(&mut self, data: &[u8]) -> Result<(), String> {
+        let mut new: Genesis = bincode::deserialize(data).map_err(|e| e.to_string())?;
+        if new.sys.cart.header != self.sys.cart.header {
+            return Err(format!("a state of {:?}, not of this cart", new.sys.cart.header.title()));
+        }
+        new.sys.cart.rom = std::mem::take(&mut self.sys.cart.rom);
+        new.sys.sram = std::mem::take(&mut self.sys.sram);
+        new.sys.sram_dirty = self.sys.sram_dirty;
+        *self = new;
+        Ok(())
+    }
+}
+
+impl Genesis {
+    /// The cart's backup RAM, if it has any (its bytes in address order; for an odd- or
+    /// even-only RAM, only the bytes it stores).
+    pub fn sram(&self) -> Option<&[u8]> {
+        (!self.sys.sram.is_empty()).then_some(&self.sys.sram[..])
+    }
+
+    /// Whether the cart declares battery-backed RAM (header type byte bit 6): worth a file.
+    pub fn sram_battery(&self) -> bool {
+        self.sys.cart.header.sram.is_some_and(|d| d.kind & 0x40 != 0)
+    }
+
+    /// Puts a saved backup RAM image in (a shorter image fills the start, a longer one is cut).
+    pub fn load_sram(&mut self, data: &[u8]) {
+        let n = data.len().min(self.sys.sram.len());
+        self.sys.sram[..n].copy_from_slice(&data[..n]);
+        self.sys.sram_dirty = false;
+    }
+
+    /// Whether the backup RAM was written since the last call (the frontend's cue to save it).
+    pub fn take_sram_dirty(&mut self) -> bool {
+        std::mem::take(&mut self.sys.sram_dirty)
+    }
+
     /// Powers on with `cart`, running as `region` (`None`: the region the header prefers).
     pub fn new(cart: Cart, region: Option<Region>) -> Genesis {
         let region = region.unwrap_or(cart.header.regions.preferred());
@@ -36,6 +83,7 @@ impl Genesis {
     pub fn reset(&mut self) {
         self.sys.z80_reset = true;
         self.sys.z80_busreq = false;
+        self.sys.reset_mapper();
         self.z80 = Z80::new();
         self.cpu.reset(&mut self.sys);
         self.z80_clock = self.sys.clock;

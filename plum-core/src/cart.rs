@@ -255,10 +255,10 @@ impl Cart {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
-    fn rom_with(region: &[u8], sram: Option<(u8, u32, u32)>) -> Vec<u8> {
+    pub(crate) fn rom_with(region: &[u8], sram: Option<(u8, u32, u32)>) -> Vec<u8> {
         let mut r = vec![0u8; 0x400];
         r[0..4].copy_from_slice(&0x00FF_FE00u32.to_be_bytes());
         r[4..8].copy_from_slice(&0x0000_0200u32.to_be_bytes());

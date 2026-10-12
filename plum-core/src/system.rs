@@ -22,8 +22,21 @@ pub const LINES_PAL: u32 = 313;
 pub const HBLANK_AT: u64 = 2650;
 
 /// Everything but the CPUs.
+#[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]
 pub struct System {
     pub cart: Cart,
+    /// The cart's backup RAM (the header's "RA" declaration), one entry per byte it stores. It is
+    /// the cart's, not the machine's: a state load keeps the one in the machine.
+    #[cfg_attr(feature = "savestate", serde(skip))]
+    pub sram: Vec<u8>,
+    /// Written since the frontend last took it (see `Genesis::take_sram_dirty`).
+    #[cfg_attr(feature = "savestate", serde(skip))]
+    pub sram_dirty: bool,
+    /// The backup RAM is on the bus in place of ROM: always when the ROM ends below it, else
+    /// when $A130F1 bit 0 is set (Sega's mapper register for carts with more than 2 MB of ROM).
+    pub sram_mapped: bool,
+    /// $A130F1 bit 1: the backup RAM ignores writes.
+    pub sram_protected: bool,
     /// 64 KB of 68000 work RAM at $FF0000 (mirrored from $E00000).
     pub ram: Vec<u8>,
     /// The Z80's 8 KB.
@@ -52,7 +65,16 @@ pub struct System {
 
 impl System {
     pub fn new(cart: Cart, region: Region) -> System {
-        System {
+        let sram = match cart.header.sram {
+            Some(d) if d.odd_only() || d.even_only() => vec![0xFF; ((d.end - (d.start & !1)) >> 1) as usize + 1],
+            Some(d) => vec![0xFF; (d.end - d.start) as usize + 1],
+            None => Vec::new(),
+        };
+        let mut s = System {
+            sram,
+            sram_dirty: false,
+            sram_mapped: false,
+            sram_protected: false,
             cart,
             ram: vec![0; 0x10000],
             zram: vec![0; 0x2000],
@@ -68,7 +90,65 @@ impl System {
             pads: [0; 2],
             io_ctrl: [0; 3],
             io_data: [0x7F; 3],
+        };
+        s.reset_mapper();
+        s
+    }
+
+    /// The cart's mapper register at reset: backup RAM on the bus only where no ROM is.
+    pub fn reset_mapper(&mut self) {
+        self.sram_mapped = self.cart.header.sram.is_some_and(|d| self.cart.rom.len() as u32 <= (d.start & !1));
+        self.sram_protected = false;
+    }
+
+    /// $A130F1, the mapper register: bit 0 puts the backup RAM on the bus, bit 1 protects it.
+    fn mapper_write(&mut self, v: u8) {
+        if self.cart.header.sram.is_some() {
+            self.sram_mapped = v & 1 != 0;
+            self.sram_protected = v & 2 != 0;
         }
+    }
+
+    /// The backup RAM entry at a 68000 byte address, when it is on the bus there.
+    fn sram_index(&self, addr: u32) -> Option<usize> {
+        let d = self.cart.header.sram?;
+        if !self.sram_mapped || addr > d.end {
+            return None;
+        }
+        let i = if d.odd_only() || d.even_only() {
+            let base = if d.odd_only() { d.start | 1 } else { d.start & !1 };
+            if addr < base || (addr ^ base) & 1 != 0 {
+                return None;
+            }
+            (addr - base) >> 1
+        } else {
+            addr.checked_sub(d.start)?
+        };
+        ((i as usize) < self.sram.len()).then_some(i as usize)
+    }
+
+    fn sram_write(&mut self, i: usize, v: u8) {
+        if !self.sram_protected && self.sram[i] != v {
+            self.sram[i] = v;
+            self.sram_dirty = true;
+        }
+    }
+
+    /// A cart byte: backup RAM where it is mapped (open bus, $FF, on the half it does not
+    /// drive), else ROM.
+    fn cart8(&self, addr: u32) -> u8 {
+        if self.sram_mapped
+            && let Some(d) = self.cart.header.sram
+            && addr >= d.start & !1
+            && addr <= d.end
+        {
+            return self.sram_index(addr).map_or(0xFF, |i| self.sram[i]);
+        }
+        self.cart.rom.get(addr as usize).copied().unwrap_or(0xFF)
+    }
+
+    fn cart16(&self, addr: u32) -> u16 {
+        if self.sram_mapped && addr >= 0x20_0000 { (self.cart8(addr) as u16) << 8 | self.cart8(addr | 1) as u16 } else { self.rom16(addr) }
     }
 
     pub fn lines(&self) -> u32 {
@@ -150,7 +230,7 @@ impl System {
 
     pub fn read16(&mut self, addr: u32) -> u16 {
         match addr {
-            0x00_0000..=0x3F_FFFF => self.rom16(addr),
+            0x00_0000..=0x3F_FFFF => self.cart16(addr),
             0xA0_0000..=0xA0_FFFF => {
                 let b = self.read8(addr) as u16;
                 b << 8 | b
@@ -178,7 +258,7 @@ impl System {
 
     pub fn read8(&mut self, addr: u32) -> u8 {
         match addr {
-            0x00_0000..=0x3F_FFFF => self.cart.rom.get(addr as usize).copied().unwrap_or(0xFF),
+            0x00_0000..=0x3F_FFFF => self.cart8(addr),
             0xA0_0000..=0xA0_FFFF => {
                 if !self.z80_bus_held() {
                     return 0xFF;
@@ -209,6 +289,11 @@ impl System {
 
     fn write16(&mut self, addr: u32, v: u16) {
         match addr {
+            0x20_0000..=0x3F_FFFF => {
+                self.write8(addr, (v >> 8) as u8);
+                self.write8(addr | 1, v as u8);
+            }
+            0xA1_30F0 => self.mapper_write(v as u8),
             0xA0_0000..=0xA0_FFFF => self.write8(addr, (v >> 8) as u8),
             0xA1_0000..=0xA1_001F => self.io_write(addr, v as u8),
             0xA1_1100 => self.z80_busreq = v & 0x0100 != 0,
@@ -227,6 +312,12 @@ impl System {
 
     fn write8(&mut self, addr: u32, v: u8) {
         match addr {
+            0x20_0000..=0x3F_FFFF => {
+                if let Some(i) = self.sram_index(addr) {
+                    self.sram_write(i, v);
+                }
+            }
+            0xA1_30F1 => self.mapper_write(v),
             0xA0_0000..=0xA0_FFFF => {
                 if self.z80_bus_held()
                     && let a @ 0x0000..=0x3FFF = addr & 0xFFFF
@@ -429,4 +520,68 @@ impl Z80Bus for System {
     fn port_out(&mut self, _port: u16, _val: u8) {}
 
     fn tick(&mut self, _t: u32) {}
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::cart::tests::rom_with;
+
+    fn system(mut rom: Vec<u8>, size: usize) -> System {
+        rom.resize(size, 0x5A);
+        System::new(Cart::load(&rom).unwrap(), Region::Americas)
+    }
+
+    #[test]
+    fn odd_byte_sram_below_the_rom_end_is_always_mapped() {
+        let mut s = system(rom_with(b"U", Some((0xF8, 0x20_0001, 0x20_3FFF))), 0x10_0000);
+        assert_eq!(s.sram.len(), 0x2000);
+        assert!(s.sram_mapped);
+        s.write8(0x20_0001, 0x12);
+        s.write8(0x20_0000, 0x34); // the even half is not connected
+        s.write16(0x20_0002, 0xAB56);
+        assert_eq!(&s.sram[..2], &[0x12, 0x56]);
+        assert_eq!(s.read8(0x20_0001), 0x12);
+        assert_eq!(s.read16(0x20_0000), 0xFF12);
+        assert_eq!(s.read16(0x20_0002), 0xFF56);
+        assert!(s.sram_dirty);
+    }
+
+    #[test]
+    fn sram_over_rom_needs_the_mapper_register() {
+        // 3 MB of ROM with backup RAM at $200001 (Phantasy Star IV's layout)
+        let mut s = system(rom_with(b"U", Some((0xF8, 0x20_0001, 0x20_3FFF))), 0x30_0000);
+        assert!(!s.sram_mapped, "ROM at reset");
+        assert_eq!(s.read8(0x20_0001), 0x5A);
+        s.write8(0x20_0001, 0x77);
+        s.write8(0xA1_30F1, 1);
+        assert_eq!(s.read8(0x20_0001), 0xFF, "the write went nowhere");
+        s.write8(0x20_0001, 0x77);
+        assert_eq!(s.read8(0x20_0001), 0x77);
+        s.write8(0xA1_30F1, 3); // protected
+        s.write8(0x20_0001, 0x99);
+        assert_eq!(s.read8(0x20_0001), 0x77);
+        s.write16(0xA1_30F0, 0);
+        assert_eq!(s.read8(0x20_0001), 0x5A, "ROM again");
+        assert_eq!(s.read8(0x28_0000), 0x5A, "ROM above the backup RAM is never covered");
+        s.reset_mapper();
+        assert!(!s.sram_mapped);
+    }
+
+    #[test]
+    fn word_wide_sram() {
+        let mut s = system(rom_with(b"U", Some((0xE0, 0x20_0000, 0x20_FFFF))), 0x8_0000);
+        assert_eq!(s.sram.len(), 0x1_0000);
+        s.write16(0x20_0010, 0xBEEF);
+        assert_eq!(s.read16(0x20_0010), 0xBEEF);
+        assert_eq!(&s.sram[0x10..0x12], &[0xBE, 0xEF]);
+    }
+
+    #[test]
+    fn no_sram_no_mapper() {
+        let mut s = system(rom_with(b"U", None), 0x40_0000);
+        s.write8(0xA1_30F1, 1);
+        assert!(!s.sram_mapped);
+        assert_eq!(s.read8(0x20_0001), 0x5A);
+    }
 }
