@@ -5,6 +5,7 @@
 pub mod cart;
 pub mod cpu;
 pub mod opn;
+pub mod psg;
 pub mod system;
 pub mod vdp;
 pub mod ym2612;
@@ -37,11 +38,26 @@ pub const MASTER_HZ_NTSC: u64 = 53_693_175;
 pub const MASTER_HZ_PAL: u64 = 53_203_424;
 
 /// Linear interpolation from the chip's samples to [`AUDIO_RATE`]: the position between the last
-/// sample of the previous batch and the next, in 32.32 fixed point.
+/// sample of the previous batch and the next, in 32.32 fixed point. Then the console's output
+/// coupling: a one-pole high-pass at about 5 Hz takes the DC (the Model 1 DAC's offset) out.
 #[derive(Clone, Copy, Default)]
 struct Resampler {
     pos: u64,
     prev: [i16; 2],
+    /// The high-pass's last input and output, per side (output in 16.16).
+    hp_in: [i32; 2],
+    hp_out: [i64; 2],
+}
+
+impl Resampler {
+    /// The high-pass: y = x - x' + 0.99929 y' (R = 1 - 2 pi 5 / 44100).
+    fn high_pass(&mut self, side: usize, x: i32) -> i16 {
+        const R: i64 = 65489; // 0.99929 in 0.16
+        let y = ((x - self.hp_in[side]) as i64) * 65536 + ((self.hp_out[side] * R) >> 16);
+        self.hp_in[side] = x;
+        self.hp_out[side] = y;
+        (y >> 16).clamp(i16::MIN as i64, i16::MAX as i64) as i16
+    }
 }
 
 #[cfg(feature = "savestate")]
@@ -185,7 +201,7 @@ impl Genesis {
             }
             self.run_until(start + LINE_CLOCKS);
         }
-        self.sys.ym.sync(self.sys.clock);
+        self.sys.sync_sound();
         self.frame += 1;
     }
 
@@ -195,14 +211,16 @@ impl Genesis {
         let step = (master << 32) / (ym2612::MASTER_PER_SAMPLE * AUDIO_RATE as u64);
         let src = &self.sys.ym.out;
         let r = &mut self.resample;
-        let at = |i: usize| if i == 0 { r.prev } else { src[i - 1] };
+        let prev = r.prev;
+        let at = |i: usize| if i == 0 { prev } else { src[i - 1] };
         let n = src.len() + 1;
         while (r.pos >> 32) as usize + 1 < n {
             let i = (r.pos >> 32) as usize;
             let f = (r.pos & 0xFFFF_FFFF) as i64;
             let (a, b) = (at(i), at(i + 1));
-            let lerp = |x: i16, y: i16| (x as i64 + (((y as i64 - x as i64) * f) >> 32)) as i16;
-            out.push([lerp(a[0], b[0]), lerp(a[1], b[1])]);
+            let lerp = |x: i16, y: i16| (x as i64 + (((y as i64 - x as i64) * f) >> 32)) as i32;
+            let (l, rr) = (lerp(a[0], b[0]), lerp(a[1], b[1]));
+            out.push([r.high_pass(0, l), r.high_pass(1, rr)]);
             r.pos += step;
         }
         if let Some(&last) = src.last() {

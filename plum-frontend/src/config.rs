@@ -25,8 +25,8 @@ pub fn frame_period(pal: bool) -> Duration {
     Duration::from_secs_f64(1.0 / fps(pal))
 }
 
-/// The audio rate: 44.1 kHz (silence until the YM2612 and PSG arrive at M4).
-pub const AUDIO_RATE: u32 = 44_100;
+/// The audio rate: 44.1 kHz (`plum_core::AUDIO_RATE`).
+pub const AUDIO_RATE: u32 = plum_core::AUDIO_RATE;
 
 /// Audio ring buffer capacity (0.25 s); audio-clocked pacing keeps it near 0.05 s.
 pub const AUDIO_BUFFERING: crate::audio::Buffering = crate::audio::Buffering { ring_secs: 0.25, target_secs: 0.05 };

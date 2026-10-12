@@ -6,8 +6,9 @@
 use crate::cart::{Cart, Region};
 use crate::cpu::m68k::Bus;
 use crate::cpu::z80::Z80Bus;
+use crate::psg::{self, Psg};
 use crate::vdp::{DmaRequest, Vdp};
-use crate::ym2612::Ym2612;
+use crate::ym2612::{self, Ym2612};
 
 /// Master clocks (53.693175 MHz NTSC, 53.203424 MHz PAL) per 68000 clock.
 pub const M68K_DIVIDER: u64 = 7;
@@ -45,6 +46,9 @@ pub struct System {
     pub vdp: Vdp,
     /// The YM2612's ports, timers and status (its sound arrives at M4).
     pub ym: Ym2612,
+    /// The PSG in the VDP, and master clocks it is owed toward its next tick.
+    pub psg: Psg,
+    psg_acc: u64,
     pub region: Region,
     /// Master clocks since power-on.
     pub clock: u64,
@@ -83,6 +87,8 @@ impl System {
             zram: vec![0; 0x2000],
             vdp: Vdp::new(region.pal()),
             ym: Ym2612::new(),
+            psg: Psg::new(),
+            psg_acc: 0,
             region,
             clock: 0,
             frame_start: 0,
@@ -97,6 +103,42 @@ impl System {
         };
         s.reset_mapper();
         s
+    }
+
+    /// Runs the sound chips to the current clock: the YM2612's new samples, each with the PSG's
+    /// output over the same span (its ticks averaged) added.
+    pub fn sync_sound(&mut self) {
+        self.ym.trim();
+        let from = self.ym.out.len();
+        self.ym.sync(self.clock);
+        for s in &mut self.ym.out[from..] {
+            self.psg_acc += ym2612::MASTER_PER_SAMPLE;
+            let (mut sum, mut n) = (0, 0);
+            while self.psg_acc >= psg::MASTER_PER_TICK {
+                self.psg_acc -= psg::MASTER_PER_TICK;
+                self.psg.tick();
+                sum += self.psg.output();
+                n += 1;
+            }
+            let p = if n > 0 { sum / n } else { self.psg.output() };
+            s[0] = (s[0] as i32 + p).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+            s[1] = (s[1] as i32 + p).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+        }
+    }
+
+    fn ym_status(&mut self) -> u8 {
+        self.sync_sound();
+        self.ym.status(self.clock)
+    }
+
+    fn ym_write(&mut self, port: u8, v: u8) {
+        self.sync_sound();
+        self.ym.write(port, v, self.clock);
+    }
+
+    fn psg_write(&mut self, v: u8) {
+        self.sync_sound();
+        self.psg.write(v);
     }
 
     /// The cart's mapper register at reset: backup RAM on the bus only where no ROM is.
@@ -270,7 +312,7 @@ impl System {
                 match addr & 0xFFFF {
                     a @ 0x0000..=0x3FFF => self.zram[(a & 0x1FFF) as usize],
                     // the YM2612's status, at each of its four ports and their mirrors
-                    0x4000..=0x5FFF => self.ym.status(self.clock),
+                    0x4000..=0x5FFF => self.ym_status(),
                     _ => 0xFF,
                 }
             }
@@ -326,7 +368,7 @@ impl System {
                 if self.z80_bus_held() {
                     match addr & 0xFFFF {
                         a @ 0x0000..=0x3FFF => self.zram[(a & 0x1FFF) as usize] = v,
-                        a @ 0x4000..=0x5FFF => self.ym.write(a as u8 & 3, v, self.clock),
+                        a @ 0x4000..=0x5FFF => self.ym_write(a as u8 & 3, v),
                         _ => {}
                     }
                 }
@@ -362,7 +404,8 @@ impl System {
                     self.run_bus_dma(source, words);
                 }
             }
-            // $C00011 (PSG) lands at M4
+            // the PSG takes the low byte
+            0x10..=0x16 => self.psg_write(v as u8),
             _ => {}
         }
     }
@@ -498,7 +541,7 @@ impl Z80Bus for System {
     fn read(&mut self, addr: u16) -> u8 {
         match addr {
             0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize],
-            0x4000..=0x5FFF => self.ym.status(self.clock),
+            0x4000..=0x5FFF => self.ym_status(),
             0x8000..=0xFFFF => self.z80_bank_read(addr),
             _ => 0xFF,
         }
@@ -507,8 +550,9 @@ impl Z80Bus for System {
     fn write(&mut self, addr: u16, val: u8) {
         match addr {
             0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize] = val,
-            0x4000..=0x5FFF => self.ym.write(addr as u8 & 3, val, self.clock),
+            0x4000..=0x5FFF => self.ym_write(addr as u8 & 3, val),
             0x6000..=0x60FF => self.z80_bank = (self.z80_bank >> 1 | (val as u32 & 1) << 8) & 0x1FF,
+            0x7F11 | 0x7F13 | 0x7F15 | 0x7F17 => self.psg_write(val),
             0x8000..=0xFFFF => {
                 let a = self.z80_bank << 15 | (addr as u32 & 0x7FFF);
                 if !(0xC0_0000..=0xDF_FFFF).contains(&a) {

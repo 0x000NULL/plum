@@ -1,5 +1,5 @@
 //! How `plum_core` plugs into the generic frontend traits: [`Console`] (the machine plus the
-//! host's buttons, the picture and the silence the core makes until M4), the slot and save
+//! host's buttons, the picture and the sound), the slot and save
 //! traits through [`Machine`], and the library's [`MdPlatform`].
 //!
 //! The Genesis frame is 256 or 320 dots across (H32, H40) by 224 or 240 lines (448 or 480 in
@@ -40,11 +40,6 @@ pub const RESUME_SLOT: u8 = 9;
 /// The library's only system tag.
 pub const SYSTEM_MD: &str = "md";
 
-/// The master clock (NTSC 53.693175 MHz, PAL 53.203424 MHz).
-pub fn master_hz(pal: bool) -> f64 {
-    if pal { 53_203_424.0 } else { 53_693_175.0 }
-}
-
 /// The backup RAM file of `rom` in `saves_dir`: the cart's file stem with `.srm`.
 pub fn save_path(saves_dir: &Path, rom: &Path) -> PathBuf {
     let stem = rom.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "game".into());
@@ -63,10 +58,6 @@ pub struct Console {
     /// The cart image.
     pub image: PathBuf,
     buttons: u16,
-    /// Audio frames handed out since power-on (or the last state load).
-    audio_out: u64,
-    /// The master clock at `audio_out`'s zero.
-    audio_base: u64,
     /// The last frame, 0RGB, `frame_w` x `frame_h`.
     frame: Vec<u32>,
     frame_w: usize,
@@ -76,18 +67,7 @@ pub struct Console {
 
 impl Console {
     pub fn new(g: Genesis, image: &Path) -> Console {
-        let audio_base = g.sys.clock;
-        let mut c = Console {
-            g,
-            image: image.to_path_buf(),
-            buttons: 0,
-            audio_out: 0,
-            audio_base,
-            frame: Vec::new(),
-            frame_w: 0,
-            frame_h: 0,
-            rgba: Vec::new(),
-        };
+        let mut c = Console { g, image: image.to_path_buf(), buttons: 0, frame: Vec::new(), frame_w: 0, frame_h: 0, rgba: Vec::new() };
         c.refresh_frame();
         c
     }
@@ -121,20 +101,10 @@ impl Console {
         self.frame.extend(self.rgba.as_chunks::<4>().0.iter().map(|p| (p[0] as u32) << 16 | (p[1] as u32) << 8 | p[2] as u32));
     }
 
-    /// Audio made since the last call, stereo frames at `config::AUDIO_RATE`, appended to `out`:
-    /// silence of the emulated length until the YM2612 and PSG arrive (M4).
+    /// Audio made since the last call (the YM2612 and the PSG), stereo frames at
+    /// `config::AUDIO_RATE`, appended to `out`.
     pub fn drain_audio(&mut self, out: &mut Vec<[i16; 2]>) {
-        let clocks = self.g.sys.clock.saturating_sub(self.audio_base);
-        let want = (clocks as f64 * crate::config::AUDIO_RATE as f64 / master_hz(self.pal())) as u64;
-        if want > self.audio_out {
-            out.extend(std::iter::repeat_n([0i16; 2], (want - self.audio_out) as usize));
-            self.audio_out = want;
-        }
-    }
-
-    fn restart_audio(&mut self) {
-        self.audio_base = self.g.sys.clock;
-        self.audio_out = 0;
+        self.g.drain_audio(out);
     }
 
     /// The buttons held (pad 1, `input::MD_BUTTONS` order).
@@ -173,7 +143,6 @@ impl Console {
     pub fn load_state_keep_picture(&mut self, data: &[u8]) -> Result<(), String> {
         self.g.load_state(data)?;
         self.apply_pad();
-        self.restart_audio();
         Ok(())
     }
 
@@ -612,7 +581,8 @@ pub mod tests {
         }
         let want = 60.0 * crate::config::AUDIO_RATE as f64 / crate::config::fps(false);
         assert!((out.len() as f64 - want).abs() < 800.0, "{} vs {want}", out.len());
-        assert!(out.iter().all(|s| *s == [0, 0]), "silence until M4");
+        // hello plays nothing: past the output coupling's settling, silence
+        assert!(out[out.len() / 2..].iter().all(|s| s[0].abs() <= 1 && s[1].abs() <= 1), "silence");
     }
 
     #[test]

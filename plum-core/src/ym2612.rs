@@ -138,11 +138,15 @@ impl Ym2612 {
                 r += o;
             }
         }
+        // six channels of 9 bits (and the ladder) fit in 16 bits with room for the PSG
+        self.out.push([(l * 6) as i16, (r * 6) as i16]);
+    }
+
+    /// Drops the oldest samples when the frontend has not taken them for a while.
+    pub fn trim(&mut self) {
         if self.out.len() >= KEEP {
             self.out.drain(..KEEP / 2);
         }
-        // six channels of 9 bits (and the ladder) fit in 16 bits with room for the PSG
-        self.out.push([(l * 6) as i16, (r * 6) as i16]);
     }
 
     /// The status byte at master clock `clock`.
