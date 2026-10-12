@@ -4,9 +4,9 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
-**Summary (2026-10-12, M5 in progress):** Sega's bank mapper (Super Street Fighter II), the
+**Summary (2026-10-12, M5):** Sega's bank mapper (Super Street Fighter II), the
 24Cxx serial EEPROM (NBA Jam Tournament Edition), the 6-button pad and PAL; every exit title
-reaches its checkpoints (awaiting review). M4's sound (the OPN core, the YM2612, the PSG) awaits
+reaches its checkpoints (reviewed and pinned). M4's sound (the OPN core, the YM2612, the PSG) awaits
 the listening pass.
 
 **Summary (2026-10-12, M3):** save states (`Genesis::save_state`) replay frame for
@@ -71,13 +71,13 @@ cart's sha1 (MANIFEST), its reset vectors and its frame length before its shots.
 
 | Title | Checkpoints | Notes |
 |---|---|---|
-| Sonic the Hedgehog 2 (World) (Rev B) | `sonic2-pal` (M5): the title run as a European console (313 lines), awaiting review; title @900 pinned (M2); `sonic2-play` (M3): title card, run, bridge, rings, pinned | the attract demo is two-player Emerald Hill in interlace mode 2 (448 lines), drawn as such |
+| Sonic the Hedgehog 2 (World) (Rev B) | `sonic2-pal` (M5): the title run as a European console (313 lines), pinned; title @900 pinned (M2); `sonic2-play` (M3): title card, run, bridge, rings, pinned | the attract demo is two-player Emerald Hill in interlace mode 2 (448 lines), drawn as such |
 | Streets of Rage 2 (USA) | title @1200 after START at 1000 pinned (M2) | |
 | Gunstar Heroes (USA) | title @1400 after START at 1100 pinned (M2) | needed the YM2612 status to read 0 (not busy) rather than open bus |
 | Phantasy Star IV (USA) | `ps4-save` (M3): saved to file 1, power cycle, Continue, pinned | 3 MB ROM with 8 KB odd-byte backup RAM behind $A130F1. The intro's starfield shows as a narrow 8-cell panel: the game copies exactly that 8x32-cell block into plane B (traced to its block copy at $41CBA), so it is taken as the game's comic-panel framing; to confirm at review |
-| Vectorman (USA, Europe) | `vectorman` (M5): logo, title, awaiting review | |
-| NBA Jam Tournament Edition (World) | `nba-jam-te` (M5): Acclaim logo, title, attract, awaiting review | a 24C08 serial EEPROM (1 KB) with SCL at $200000 bit 0 and SDA at $200001 bit 0. No header field declares it, so `eeprom::spec_for` knows the cart by its serial (T-81406): a hardware wiring table, the same kind of fact as a mapper, traced from the game's own routines ($AC4-$CE0; it reads word addresses 0-3FCh at boot). Without it the game stops on blue stripes after its EEPROM handshake fails. The title's static is the game's |
-| Super Street Fighter II (USA) | `ssf2` (M5): title, player select, fight, a Z punch on the 6-button pad, awaiting review | 5 MB on Sega's bank mapper ($A130F3-$A130FF); its boot sums its ROM in 512 KB chunks, paging banks 8 and 9 in, and stops on a red screen if any differs. Its header lists the 6-button pad, so Plum plugs one in |
+| Vectorman (USA, Europe) | `vectorman` (M5): logo, title, pinned | |
+| NBA Jam Tournament Edition (World) | `nba-jam-te` (M5): Acclaim logo, title, attract, pinned | a 24C08 serial EEPROM (1 KB) with SCL at $200000 bit 0 and SDA at $200001 bit 0. No header field declares it, so `eeprom::spec_for` knows the cart by its serial (T-81406): a hardware wiring table, the same kind of fact as a mapper, traced from the game's own routines ($AC4-$CE0; it reads word addresses 0-3FCh at boot). Without it the game stops on blue stripes after its EEPROM handshake fails. The title's static background is taken as the game's (deterministic, the logo crisp over it; reviewed M5); M7: confirm against a hardware capture if one turns up |
+| Super Street Fighter II (USA) | `ssf2` (M5): title, player select, fight, a Z punch on the 6-button pad, pinned | 5 MB on Sega's bank mapper ($A130F3-$A130FF); its boot sums its ROM in 512 KB chunks, paging banks 8 and 9 in, and stops on a red screen if any differs. Its header lists the 6-button pad, so Plum plugs one in |
 
 ## Out of scope for v1.0
 
