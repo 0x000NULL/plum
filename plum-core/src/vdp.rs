@@ -1,9 +1,20 @@
-//! The VDP (315-5313), from Charles MacDonald's Sega Genesis VDP documentation and the Genesis
-//! Software Manual: the ports and the 2-word command latch, VRAM/CRAM/VSRAM, the registers, the
-//! status register, DMA (68000 to VDP, fill, copy), and a per-scanline renderer: planes A and B,
-//! the window, full/cell/line horizontal and full/2-cell vertical scrolling, sprites (the link
-//! list, the per-line sprite and pixel limits, masking), priorities, shadow/highlight, H32/H40,
-//! 224/240 lines and interlace mode 2's 8x16 cells.
+//! The VDP (315-5313), from Charles MacDonald's Sega Genesis VDP documentation, the Genesis
+//! Software Manual and Nemesis' hardware findings (SpritesMind, "VDP Internals"; his VDP FIFO
+//! Testing ROM's expected results): the ports and the 2-word command latch, the 4-entry write
+//! FIFO, VRAM/CRAM/VSRAM, the registers, the status register, DMA (68000 to VDP, fill, copy)
+//! paced by the access slots, and a per-scanline renderer: planes A and B, the window,
+//! full/cell/line horizontal and full/2-cell vertical scrolling, sprites (the link list, the
+//! per-line sprite and pixel limits, masking), priorities, shadow/highlight, H32/H40, 224/240
+//! lines and interlace mode 2's 8x16 cells.
+//!
+//! Port timing. The 68000's data-port writes go into a 4-entry FIFO, each entry with its own
+//! access code and address; the VDP empties it in its external access slots (a VRAM word takes
+//! two, a byte each; CRAM and VSRAM one). A write to a full FIFO, and a read (which waits for the
+//! FIFO to empty), hold the 68000 until a slot frees it. DMA fill and copy run in the slots the
+//! FIFO leaves; a 68000-to-VDP DMA fills the FIFO from the 68000's bus while the 68000 is held.
+//! Slots per line (MacDonald's DMA rates): 18 (H40) or 16 (H32) on an active line, 205 or 167
+//! on a blank one (all but the refresh slots). Within an active line the slots are spread
+//! evenly; the hardware's exact slot positions are not modelled.
 //!
 //! Allocation-free after construction: the line buffers are fixed-size.
 
@@ -11,18 +22,40 @@
 pub const MAX_W: usize = 320;
 pub const MAX_H: usize = 480;
 
+/// Master clocks per scanline (the system's line).
+const LINE: u64 = 3420;
+
 /// A pixel being composed: colour index (palette * 16 + entry) in bits 0-5, the cell's priority
 /// in bit 6 (kept for transparent pixels too: shadow/highlight reads it), "opaque" in bit 7.
 const PRIO: u8 = 0x40;
 const OPAQUE: u8 = 0x80;
 
-/// A DMA the 68000 has started, waiting for the system to run it (the VDP cannot read the
-/// 68000's bus itself).
+/// One FIFO entry: a word on its way to VRAM, CRAM or VSRAM with the access code and address
+/// it was written with. The data stays after the entry is written out: the bits CRAM and VSRAM
+/// do not store read back from the entry the next write will use.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]
+pub struct FifoEntry {
+    pub code: u8,
+    pub addr: u16,
+    pub data: u16,
+    /// A VRAM entry's first byte is written (it takes two slots).
+    pub half: bool,
+}
+
+/// A DMA in progress. Its length, source and destination live in the registers and the address
+/// counter, which it updates as it goes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(feature = "savestate", derive(serde::Serialize, serde::Deserialize))]
-pub enum DmaRequest {
-    /// 68000 memory to VRAM/CRAM/VSRAM: `words` words from `source` (a byte address).
-    FromBus { source: u32, words: u32 },
+pub enum Dma {
+    /// 68000 memory to the FIFO, `source` the next byte address (the 68000 is held meanwhile).
+    Bus { source: u32 },
+    /// Set up; starts with the next data-port write.
+    FillPending,
+    /// Writing the fill data, one byte (VRAM) or word (CRAM/VSRAM) a slot, once the FIFO is empty.
+    Fill,
+    /// VRAM to VRAM, a byte per two slots (read, then write): `byte` the one read.
+    Copy { byte: Option<u8> },
 }
 
 #[derive(Clone)]
@@ -39,10 +72,17 @@ pub struct Vdp {
     /// The access code (CD5-CD0) and address the data port uses.
     pub code: u8,
     pub addr: u16,
-    /// A fill DMA waits for the next data port write.
-    fill_pending: bool,
-    /// A 68000-to-VDP DMA for the system to run.
-    pub dma_request: Option<DmaRequest>,
+    /// The write FIFO: `fifo_wr` the entry the next write fills, `fifo_len` how many wait.
+    pub fifo: [FifoEntry; 4],
+    pub fifo_wr: u8,
+    pub fifo_len: u8,
+    /// The DMA in progress, if any.
+    pub dma: Option<Dma>,
+    /// The master clock of the next access slot not yet run.
+    pub slot_clock: u64,
+    /// The current frame's line 0 and its line count (the system's), for the slot timing.
+    pub frame_start: u64,
+    pub lines: u32,
     /// The picture the last frame drew, RGBA8 as u32 (R in the low byte).
     #[cfg_attr(feature = "savestate", serde(skip, default = "blank_frame"))]
     pub frame: Vec<u32>,
@@ -98,8 +138,13 @@ impl Vdp {
             pending: None,
             code: 0,
             addr: 0,
-            fill_pending: false,
-            dma_request: None,
+            fifo: [FifoEntry::default(); 4],
+            fifo_wr: 0,
+            fifo_len: 0,
+            dma: None,
+            slot_clock: 0,
+            frame_start: 0,
+            lines: if pal { 313 } else { 262 },
             frame: vec![0xFF00_0000; MAX_W * MAX_H],
             frame_w: 320,
             frame_h: 224,
@@ -157,11 +202,267 @@ impl Vdp {
         if self.pal && self.v30() { 240 } else { 224 }
     }
 
+    // ---- access slots ----
+
+    /// The first external access slot at or after master clock `t`.
+    fn next_slot(&self, t: u64) -> u64 {
+        let rel = t.saturating_sub(self.frame_start);
+        let (mut line, mut pos) = (rel / LINE, rel % LINE);
+        let mut base = t - pos;
+        loop {
+            // the line before line 0 (where the V-blank flag has cleared) already has the active
+            // display's slots: the VDP is fetching line 0's sprites
+            let l = (line % self.lines as u64) as u32;
+            let active = (l < self.active_lines() || l == self.lines - 1) && self.display_on();
+            let at = match (active, self.h40()) {
+                (true, true) => {
+                    let k = pos.saturating_sub(95).div_ceil(190);
+                    (k < 18).then_some(95 + k * 190)
+                }
+                (true, false) => {
+                    let k = pos.saturating_sub(100).div_ceil(213);
+                    (k < 16).then_some(100 + k * 213)
+                }
+                // 210 slots of 3420/210 clocks; every 42nd is a refresh
+                (false, true) => {
+                    let mut k = (pos * 7).div_ceil(114);
+                    if k % 42 == 0 {
+                        k += 1;
+                    }
+                    (k < 210).then_some(k * 114 / 7)
+                }
+                // 171 slots of 20 clocks; every 43rd is a refresh
+                (false, false) => {
+                    let mut k = pos.div_ceil(20);
+                    if k % 43 == 0 {
+                        k += 1;
+                    }
+                    (k < 171).then_some(k * 20)
+                }
+            };
+            if let Some(at) = at {
+                return base + at;
+            }
+            line += 1;
+            base += LINE;
+            pos = 0;
+        }
+    }
+
+    /// Takes the next slot: returns the clock just after it.
+    fn take_slot(&mut self) -> u64 {
+        let t = self.next_slot(self.slot_clock);
+        self.slot_clock = t + 1;
+        self.slot_clock
+    }
+
+    /// Nothing waits for a slot (a bus DMA moves only while the system runs it).
+    fn idle(&self) -> bool {
+        self.fifo_len == 0 && !matches!(self.dma, Some(Dma::Fill | Dma::Copy { .. }))
+    }
+
+    /// Runs the access slots before master clock `now`.
+    pub fn run(&mut self, now: u64) {
+        while self.slot_clock < now {
+            if self.idle() {
+                self.slot_clock = now;
+                return;
+            }
+            let t = self.next_slot(self.slot_clock);
+            if t >= now {
+                self.slot_clock = now;
+                return;
+            }
+            self.slot_clock = t + 1;
+            self.slot();
+        }
+    }
+
+    /// One external access slot: the FIFO's oldest entry, else a fill or copy step.
+    fn slot(&mut self) {
+        if self.fifo_len > 0 {
+            self.commit();
+            return;
+        }
+        match self.dma {
+            Some(Dma::Fill) => self.fill_step(),
+            Some(Dma::Copy { byte }) => self.copy_step(byte),
+            _ => {}
+        }
+    }
+
+    /// The FIFO's oldest entry, its index.
+    fn fifo_head(&self) -> usize {
+        (self.fifo_wr as usize + 4 - self.fifo_len as usize) & 3
+    }
+
+    /// Writes (part of) the FIFO's oldest entry.
+    fn commit(&mut self) {
+        let i = self.fifo_head();
+        let e = self.fifo[i];
+        match e.code & 0x0F {
+            1 => {
+                // VRAM is byte-addressed: the high byte to the even address, then the low byte
+                // (an odd address swaps them)
+                let a = e.addr as usize;
+                let (hi, lo) = if a & 1 == 0 { ((e.data >> 8) as u8, e.data as u8) } else { (e.data as u8, (e.data >> 8) as u8) };
+                if !e.half {
+                    self.vram[a & 0xFFFE] = hi;
+                    self.fifo[i].half = true;
+                    return;
+                }
+                self.vram[(a & 0xFFFE) | 1] = lo;
+            }
+            3 => self.cram[(e.addr as usize >> 1) & 63] = e.data & 0x0EEE,
+            5 => {
+                let i = (e.addr as usize >> 1) & 63;
+                if i < 40 {
+                    self.vsram[i] = e.data & 0x07FF;
+                }
+            }
+            _ => {}
+        }
+        self.fifo_len -= 1;
+    }
+
+    /// Puts a word in the FIFO at the current code and address, advancing the address.
+    fn push(&mut self, data: u16) {
+        let i = self.fifo_wr as usize;
+        self.fifo[i] = FifoEntry { code: self.code, addr: self.addr, data, half: false };
+        self.fifo_wr = (self.fifo_wr + 1) & 3;
+        self.fifo_len += 1;
+        self.addr = self.addr.wrapping_add(self.reg[15] as u16);
+    }
+
+    // ---- DMA ----
+
+    fn dma_length(&self) -> u16 {
+        (self.reg[20] as u16) << 8 | self.reg[19] as u16
+    }
+
+    /// Counts one unit off the length register; true when that was the last (a length of 0
+    /// means 65536).
+    fn dma_count(&mut self) -> bool {
+        let n = self.dma_length().wrapping_sub(1);
+        self.reg[19] = n as u8;
+        self.reg[20] = (n >> 8) as u8;
+        n == 0
+    }
+
+    fn dma_done(&mut self) {
+        self.dma = None;
+        self.code &= !0x20;
+    }
+
+    /// Advances the source register (bits 1-16 of the address: it wraps inside 128 KB).
+    fn dma_source_step(&mut self) {
+        let s = ((self.reg[22] as u16) << 8 | self.reg[21] as u16).wrapping_add(1);
+        self.reg[21] = s as u8;
+        self.reg[22] = (s >> 8) as u8;
+    }
+
+    fn start_dma(&mut self) {
+        self.dma = Some(match self.reg[23] >> 6 {
+            0 | 1 => Dma::Bus { source: ((self.reg[23] as u32 & 0x7F) << 17 | (self.reg[22] as u32) << 9 | (self.reg[21] as u32) << 1) & 0xFF_FFFE },
+            2 => Dma::FillPending,
+            _ => Dma::Copy { byte: None },
+        });
+    }
+
+    /// A 68000-to-VDP DMA is waiting for the system to run it.
+    pub fn bus_dma_pending(&self) -> bool {
+        matches!(self.dma, Some(Dma::Bus { .. }))
+    }
+
+    /// Runs a 68000-to-VDP DMA from master clock `now`, `read` reading the 68000's bus: a word
+    /// into the FIFO whenever it has room, the FIFO emptied in the slots. Returns the clock when
+    /// the last word is in the FIFO (the 68000 is held until then).
+    pub fn run_bus_dma(&mut self, now: u64, mut read: impl FnMut(u32) -> u16) -> u64 {
+        self.run(now);
+        let mut t = now;
+        while let Some(Dma::Bus { source }) = self.dma {
+            if self.fifo_len < 4 {
+                let v = read(source);
+                self.push(v);
+                self.dma_source_step();
+                let next = (source & 0xFE_0000) | (source + 2) & 0x1_FFFE;
+                self.dma = Some(Dma::Bus { source: next });
+                if self.dma_count() {
+                    self.dma_done();
+                    break;
+                }
+            }
+            t = self.take_slot();
+            self.commit_if_any();
+        }
+        t
+    }
+
+    fn commit_if_any(&mut self) {
+        if self.fifo_len > 0 {
+            self.commit();
+        }
+    }
+
+    /// The word a fill writes. VRAM: the newest FIFO entry's high byte. CRAM and VSRAM: the
+    /// entry the next write will fill (the VDP Internals findings: their fills read a different
+    /// FIFO entry; the test ROM's expected values place it).
+    fn fill_data(&self) -> u16 {
+        match self.code & 0x0F {
+            1 => self.fifo[(self.fifo_wr as usize + 3) & 3].data,
+            _ => self.fifo[self.fifo_wr as usize].data,
+        }
+    }
+
+    fn fill_step(&mut self) {
+        let v = self.fill_data();
+        match self.code & 0x0F {
+            1 => self.vram[self.addr as usize ^ 1] = (v >> 8) as u8,
+            3 => self.cram[(self.addr as usize >> 1) & 63] = v & 0x0EEE,
+            5 => {
+                let i = (self.addr as usize >> 1) & 63;
+                if i < 40 {
+                    self.vsram[i] = v & 0x07FF;
+                }
+            }
+            _ => {}
+        }
+        self.addr = self.addr.wrapping_add(self.reg[15] as u16);
+        self.dma_source_step();
+        if self.dma_count() {
+            self.dma_done();
+        }
+    }
+
+    fn copy_step(&mut self, byte: Option<u8>) {
+        let src = (self.reg[22] as u16) << 8 | self.reg[21] as u16;
+        match byte {
+            None => self.dma = Some(Dma::Copy { byte: Some(self.vram[src as usize ^ 1]) }),
+            Some(b) => {
+                self.vram[self.addr as usize ^ 1] = b;
+                self.dma_source_step();
+                self.addr = self.addr.wrapping_add(self.reg[15] as u16);
+                self.dma = Some(Dma::Copy { byte: None });
+                if self.dma_count() {
+                    self.dma_done();
+                }
+            }
+        }
+    }
+
     // ---- ports ----
 
-    /// The status register. Reading it clears the command latch and the sprite flags.
-    pub fn status(&mut self) -> u16 {
-        let mut s = 0x3400 | 0x0200;
+    /// The status register at master clock `now`; `open_bus` is the last word on the 68000's
+    /// data bus, which bits 15-10 show. Reading it clears the command latch and the sprite flags.
+    pub fn status(&mut self, now: u64, open_bus: u16) -> u16 {
+        self.run(now);
+        let mut s = open_bus & 0xFC00;
+        if self.fifo_len == 0 {
+            s |= 0x0200;
+        }
+        if self.fifo_len == 4 {
+            s |= 0x0100;
+        }
         if self.vint_pending {
             s |= 0x80;
         }
@@ -180,7 +481,8 @@ impl Vdp {
         if self.hblank {
             s |= 0x04;
         }
-        if self.fill_pending {
+        // DMA busy: from the command (a fill waiting for its data too) to the last unit
+        if matches!(self.dma, Some(Dma::FillPending | Dma::Fill | Dma::Copy { .. })) {
             s |= 0x02;
         }
         if self.pal {
@@ -203,10 +505,13 @@ impl Vdp {
             return;
         }
         if v & 0xC000 == 0x8000 {
+            // a register write also loads the code register's low bits (10: no target), and in
+            // Mode 4 (register 1 bit 2 clear) only registers 0-10 exist
             let r = ((v >> 8) & 0x1F) as usize;
-            if r < 24 {
+            if r < 24 && (r <= 10 || self.reg[1] & 0x04 != 0) {
                 self.reg[r] = v as u8;
             }
+            self.code = (self.code & 0x3C) | 0x02;
             return;
         }
         self.pending = Some(v);
@@ -214,121 +519,62 @@ impl Vdp {
         self.addr = (self.addr & 0xC000) | (v & 0x3FFF);
     }
 
-    fn dma_length(&self) -> u32 {
-        let n = (self.reg[20] as u32) << 8 | self.reg[19] as u32;
-        if n == 0 { 0x10000 } else { n }
-    }
-
-    fn start_dma(&mut self) {
-        match self.reg[23] >> 6 {
-            0 | 1 => {
-                let source = ((self.reg[23] as u32 & 0x7F) << 17 | (self.reg[22] as u32) << 9 | (self.reg[21] as u32) << 1) & 0xFF_FFFE;
-                self.dma_request = Some(DmaRequest::FromBus { source, words: self.dma_length() });
-            }
-            2 => self.fill_pending = true,
-            _ => self.dma_copy(),
-        }
-    }
-
-    /// Runs a 68000-to-VDP DMA, `read` reading the 68000's bus.
-    pub fn run_bus_dma(&mut self, source: u32, words: u32, mut read: impl FnMut(u32) -> u16) {
-        // the source counter is 17 bits (16 in words): it wraps inside a 128 KB block
-        let hi = source & 0xFE_0000;
-        let mut lo = source & 0x1_FFFE;
-        for _ in 0..words {
-            let v = read(hi | lo);
-            self.write_target(v);
-            lo = (lo + 2) & 0x1_FFFE;
-        }
-        let end = (hi | lo) >> 1;
-        self.reg[21] = end as u8;
-        self.reg[22] = (end >> 8) as u8;
-        self.reg[19] = 0;
-        self.reg[20] = 0;
-        self.code &= !0x20;
-    }
-
-    /// VRAM copy: length bytes from the source register's address to `addr`.
-    fn dma_copy(&mut self) {
-        let mut src = (self.reg[22] as u16) << 8 | self.reg[21] as u16;
-        for _ in 0..self.dma_length() {
-            let b = self.vram[src as usize ^ 1];
-            self.vram[self.addr as usize ^ 1] = b;
-            src = src.wrapping_add(1);
-            self.addr = self.addr.wrapping_add(self.reg[15] as u16);
-        }
-        self.reg[21] = src as u8;
-        self.reg[22] = (src >> 8) as u8;
-        self.reg[19] = 0;
-        self.reg[20] = 0;
-        self.code &= !0x20;
-    }
-
-    /// Writes a word to the target the access code selects, advancing the address.
-    fn write_target(&mut self, v: u16) {
-        match self.code & 0x0F {
-            1 => {
-                let a = self.addr as usize;
-                // VRAM is byte-addressed; an odd address swaps the bytes
-                let (hi, lo) = if a & 1 == 0 { ((v >> 8) as u8, v as u8) } else { (v as u8, (v >> 8) as u8) };
-                self.vram[a & 0xFFFE] = hi;
-                self.vram[(a & 0xFFFE) | 1] = lo;
-            }
-            3 => self.cram[(self.addr as usize >> 1) & 63] = v & 0x0EEE,
-            5 => {
-                let i = (self.addr as usize >> 1) & 63;
-                if i < 40 {
-                    self.vsram[i] = v & 0x07FF;
-                }
-            }
-            _ => {}
-        }
-        self.addr = self.addr.wrapping_add(self.reg[15] as u16);
-    }
-
-    /// A word written to the data port.
-    pub fn write_data(&mut self, v: u16) {
+    /// A word written to the data port at master clock `now`. Returns the clock when the 68000
+    /// is released (later than `now` when the FIFO was full).
+    pub fn write_data(&mut self, v: u16, now: u64) -> u64 {
         self.pending = None;
-        self.write_target(v);
-        if self.fill_pending {
-            self.fill_pending = false;
-            // the fill repeats the written word's high byte at each address (VRAM), or the word
-            // (CRAM/VSRAM)
-            let b = (v >> 8) as u8;
-            for _ in 0..self.dma_length() {
-                match self.code & 0x0F {
-                    1 => self.vram[self.addr as usize ^ 1] = b,
-                    3 => self.cram[(self.addr as usize >> 1) & 63] = v & 0x0EEE,
-                    5 => {
-                        let i = (self.addr as usize >> 1) & 63;
-                        if i < 40 {
-                            self.vsram[i] = v & 0x07FF;
-                        }
-                    }
-                    _ => {}
-                }
-                self.addr = self.addr.wrapping_add(self.reg[15] as u16);
-            }
-            self.reg[19] = 0;
-            self.reg[20] = 0;
-            self.code &= !0x20;
+        self.run(now);
+        let mut t = now;
+        while self.fifo_len == 4 {
+            t = self.take_slot();
+            self.slot();
         }
+        self.push(v);
+        if self.dma == Some(Dma::FillPending) {
+            self.dma = Some(Dma::Fill);
+        }
+        t
     }
 
-    /// A word read from the data port.
-    pub fn read_data(&mut self) -> u16 {
+    /// A word read from the data port at master clock `now`: the word, and the clock when the
+    /// 68000 is released (the read waits for the FIFO to empty, then for its slots).
+    pub fn read_data(&mut self, now: u64) -> (u16, u64) {
         self.pending = None;
+        self.run(now);
+        let mut t = now;
+        while self.fifo_len > 0 {
+            t = self.take_slot();
+            self.slot();
+        }
+        let stale = self.fifo[self.fifo_wr as usize].data;
+        let a = self.addr as usize;
         let v = match self.code & 0x0F {
             0 => {
-                let a = self.addr as usize & 0xFFFE;
-                (self.vram[a] as u16) << 8 | self.vram[a | 1] as u16
+                t = self.take_slot();
+                t = t.max(self.take_slot());
+                (self.vram[a & 0xFFFE] as u16) << 8 | self.vram[a | 1] as u16
             }
-            8 => self.cram[(self.addr as usize >> 1) & 63],
-            4 => self.vsram.get((self.addr as usize >> 1) & 63).copied().unwrap_or(0),
-            _ => 0,
+            8 => {
+                t = self.take_slot();
+                self.cram[(a >> 1) & 63] & 0x0EEE | stale & !0x0EEE
+            }
+            // past the 40 entries: the entry the VDP's scroll fetch last latched (the first; the
+            // fetch runs on every line, display on or off)
+            4 => {
+                t = self.take_slot();
+                let i = (a >> 1) & 63;
+                let v = if i < 40 { self.vsram[i] } else { self.vsram[0] };
+                v & 0x07FF | stale & !0x07FF
+            }
+            // an undocumented code: the byte at the address, in the low half
+            0xC => {
+                t = self.take_slot();
+                stale & 0xFF00 | self.vram[a ^ 1] as u16
+            }
+            _ => stale,
         };
         self.addr = self.addr.wrapping_add(self.reg[15] as u16);
-        v
+        (v, t)
     }
 
     // ---- timing ----

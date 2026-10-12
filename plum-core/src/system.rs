@@ -8,7 +8,7 @@ use crate::cpu::m68k::Bus;
 use crate::cpu::z80::Z80Bus;
 use crate::eeprom::{self, Eeprom};
 use crate::psg::{self, Psg};
-use crate::vdp::{DmaRequest, Vdp};
+use crate::vdp::Vdp;
 use crate::ym2612::{self, Ym2612};
 
 /// Master clocks (53.693175 MHz NTSC, 53.203424 MHz PAL) per 68000 clock.
@@ -65,6 +65,11 @@ pub struct System {
     pub clock: u64,
     /// The clock at the start of the current frame's line 0.
     pub frame_start: u64,
+    /// The last word the 68000 read (the data bus keeps it: the VDP status register's bits
+    /// 15-10 show it).
+    pub open_bus: u16,
+    /// The HV counter as latched when register 0 bit 1 was set (it reads this until cleared).
+    pub hv_latch: Option<u16>,
     /// Z80 bus request (written to $A11100) and reset (written to $A11200, low = held).
     pub z80_busreq: bool,
     pub z80_reset: bool,
@@ -112,6 +117,8 @@ impl System {
             region,
             clock: 0,
             frame_start: 0,
+            open_bus: 0,
+            hv_latch: None,
             z80_busreq: false,
             z80_reset: true,
             z80_reset_released: false,
@@ -490,23 +497,37 @@ impl System {
 
     fn vdp_read(&mut self, addr: u32) -> u16 {
         match addr & 0x1E {
-            0x00 | 0x02 => self.vdp.read_data(),
+            0x00 | 0x02 => {
+                let (v, done) = self.vdp.read_data(self.clock);
+                self.clock = self.clock.max(done);
+                v
+            }
             0x04 | 0x06 => {
                 self.update_blank_flags();
-                self.vdp.status()
+                self.vdp.status(self.clock, self.open_bus)
             }
-            0x08..=0x0E => self.hv_counter(),
+            0x08..=0x0E => self.hv_latch.unwrap_or_else(|| self.hv_counter()),
             _ => 0xFFFF,
         }
     }
 
     fn vdp_write(&mut self, addr: u32, v: u16) {
         match addr & 0x1E {
-            0x00 | 0x02 => self.vdp.write_data(v),
+            0x00 | 0x02 => {
+                let done = self.vdp.write_data(v, self.clock);
+                self.clock = self.clock.max(done);
+            }
             0x04 | 0x06 => {
+                self.vdp.run(self.clock);
                 self.vdp.write_control(v);
-                if let Some(DmaRequest::FromBus { source, words }) = self.vdp.dma_request.take() {
-                    self.run_bus_dma(source, words);
+                if self.vdp.bus_dma_pending() {
+                    self.run_bus_dma();
+                }
+                // register 0 bit 1 freezes the HV counter at the value it had when set
+                match (self.vdp.reg[0] & 0x02 != 0, self.hv_latch) {
+                    (true, None) => self.hv_latch = Some(self.hv_counter()),
+                    (false, Some(_)) => self.hv_latch = None,
+                    _ => {}
                 }
             }
             // the PSG takes the low byte
@@ -515,10 +536,10 @@ impl System {
         }
     }
 
-    /// A 68000-to-VDP DMA: the words are copied at once and the 68000 is held off the bus for
-    /// as long as the transfer takes (MacDonald: per line, 18 bytes in active display and 205 in
-    /// blanking in H40, 16 and 167 in H32; M7 times it word by word).
-    fn run_bus_dma(&mut self, source: u32, words: u32) {
+    /// A 68000-to-VDP DMA: the 68000 is held off the bus until the VDP has taken the last word
+    /// into its FIFO (the slots pace it: MacDonald's rates, 18 bytes a line in active display
+    /// and 205 in blanking in H40, 16 and 167 in H32).
+    fn run_bus_dma(&mut self) {
         let (cart, ram, banks, banked) = (&self.cart, &self.ram, &self.banks, self.banked());
         let read = |a: u32| -> u16 {
             match a {
@@ -533,15 +554,13 @@ impl System {
                 _ => 0xFFFF,
             }
         };
-        self.vdp.run_bus_dma(source, words, read);
-        let blank = self.vdp.vblank || !self.vdp.display_on();
-        let bytes_per_line = match (self.vdp.h40(), blank) {
-            (true, false) => 18,
-            (true, true) => 205,
-            (false, false) => 16,
-            (false, true) => 167,
-        };
-        self.clock += words as u64 * 2 * LINE_CLOCKS / bytes_per_line;
+        let done = self.vdp.run_bus_dma(self.clock, read);
+        self.clock = self.clock.max(done);
+    }
+
+    /// Runs the VDP's access slots up to the current clock (before it draws a line).
+    pub fn vdp_sync(&mut self) {
+        self.vdp.run(self.clock);
     }
 
     /// The scanline (0 = the first active line) and the master clock within it.
@@ -597,7 +616,9 @@ impl Bus for System {
     #[inline]
     fn read_word(&mut self, addr: u32) -> u16 {
         self.clock += 4 * M68K_DIVIDER;
-        self.read16(addr)
+        let v = self.read16(addr);
+        self.open_bus = v;
+        v
     }
 
     #[inline]

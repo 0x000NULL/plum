@@ -45,9 +45,10 @@ Main:
 	move.w	(a6),d0
 	CHECK	$0000,"AUTO-INCREMENT SKIPS"
 
-	; reads advance the address too
-	move.l	#$11000000,(a5)		; VRAM read $1100
+	; reads advance the address too (the increment first: a register write between the command
+	; and the read would clear the code register's target bits)
 	move.w	#$8F04,(a5)
+	move.l	#$11000000,(a5)		; VRAM read $1100
 	move.w	(a6),d0
 	moveq	#0,d0
 	move.w	(a6),d0			; $1104

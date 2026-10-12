@@ -185,6 +185,8 @@ impl Genesis {
         let lines = self.lines();
         self.sys.vdp.latch_mode();
         self.sys.frame_start = self.sys.clock - self.sys.clock % LINE_CLOCKS;
+        self.sys.vdp.frame_start = self.sys.frame_start;
+        self.sys.vdp.lines = lines;
         let active = self.sys.vdp.active_lines();
         let interlace = self.sys.vdp.interlace2();
         if self.sys.vdp.reg[12] & 0x02 != 0 {
@@ -205,6 +207,7 @@ impl Genesis {
             self.sys.vdp.hblank = false;
             self.run_until(start + HBLANK_AT);
             self.sys.vdp.hblank = true;
+            self.sys.vdp_sync();
             if line < active {
                 if interlace {
                     let y = (line * 2 + self.sys.vdp.odd_frame as u32) as usize;

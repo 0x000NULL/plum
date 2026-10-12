@@ -79,6 +79,7 @@ Main:
 	move.w	#$9780,(a5)		; fill
 	move.l	#$70000080,(a5)		; VRAM write $3000, DMA
 	move.w	#$AA00,(a6)
+	bsr	WaitDma			; a fill runs after the write; the port must wait for it
 	move.w	#$8F02,(a5)
 	READ_VRAM $3004
 	CHECK	$AAAA,"VRAM FILL"
@@ -95,6 +96,7 @@ Main:
 	move.w	#$9620,(a5)
 	move.w	#$97C0,(a5)		; copy
 	move.l	#$000000C1,(a5)		; VRAM $4000, copy
+	bsr	WaitDma
 	move.w	#$8F02,(a5)
 	READ_VRAM $4000
 	CHECK	$0123,"VRAM COPY FIRST WORD"
@@ -114,5 +116,14 @@ Main:
 	even
 RomData:	dc.w	$0123,$4567,$89AB,$CDEF,$0123,$4567,$89AB,$CDEF
 RomColours:	dc.w	$000E,$00E0,$0E00,$0E00
+
+; WaitDma: until the status register's DMA busy flag (bit 1) clears. Fill and copy run in the
+; VDP's access slots after the command; the data port must not be used until they end (Genesis
+; Software Manual).
+WaitDma:
+	move.w	(a5),d0
+	btst	#1,d0
+	bne.s	WaitDma
+	rts
 
 	include	"../common/end.inc"

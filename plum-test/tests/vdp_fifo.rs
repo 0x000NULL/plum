@@ -8,21 +8,21 @@
 //! (read from the ROM's own record-building code). A test passes when the two are equal, as the
 //! ROM's own screen counts them.
 //!
-//! The gate is a ratchet: `PASSING` lists every test that passes now. One of them failing is a
-//! regression; one passing that is not listed means the list (and docs/COMPAT.md, which gives
-//! each failure's cause) needs updating.
+//! The gate is a ratchet: `FAILING` lists the tests that fail now, each with its cause (as
+//! docs/COMPAT.md gives it). Any other test failing is a regression; a listed one passing means
+//! the list (and COMPAT) needs updating.
 
 use plum_core::Genesis;
 use plum_core::cart::Cart;
 use std::io::Read;
 
-/// The tests (1-based, the ROM's numbering) that pass.
-const PASSING: &[u32] = &[
-    11, 18, 19, 21, 22, 23, 24, 25, 26, 27, 29, //
-    42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, //
-    57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, //
-    72, 75, 78, 81, 84, 87, 90, 93,
-];
+/// The tests (1-based, the ROM's numbering) that fail, and why.
+const FAILING: &[(u32, &str)] = &[(
+    16,
+    "FIFO Wait States: samples the status register after six writes and expects to see the FIFO \
+     full for longer on blank lines than Plum's evenly spaced slots keep it; a commit latency \
+     (16-96 master clocks) makes other tests fail, so the slot positions themselves are the gap",
+)];
 
 const TESTS: usize = 122;
 
@@ -105,8 +105,8 @@ fn vdp_fifo_testing() {
         let n = i as u32 + 1;
         let ok = t.expected == t.got;
         pass += ok as u32;
-        let listed = PASSING.contains(&n);
-        if ok != listed {
+        let listed = FAILING.iter().any(|&(f, _)| f == n);
+        if ok == listed {
             if ok { new.push(n) } else { regressions.push(n) }
         }
         if !ok && std::env::var_os("PLUM_FIFO_SHOW").is_some() {
@@ -114,9 +114,13 @@ fn vdp_fifo_testing() {
         }
     }
     eprintln!("VDP FIFO Testing: {pass}/{TESTS}");
+    if std::env::var_os("PLUM_FIFO_LIST").is_some() {
+        let ok: Vec<String> = r.iter().take(TESTS).enumerate().filter(|(_, t)| t.expected == t.got).map(|(i, _)| (i + 1).to_string()).collect();
+        eprintln!("PASSING: {}", ok.join(", "));
+    }
     let names = |v: &[u32]| v.iter().map(|&n| format!("{n} {}", r[n as usize - 1].name)).collect::<Vec<_>>().join("; ");
     assert!(regressions.is_empty(), "regressions: {}", names(&regressions));
-    assert!(new.is_empty(), "newly passing (add to PASSING and docs/COMPAT.md): {}", names(&new));
+    assert!(new.is_empty(), "newly passing (take out of FAILING and docs/COMPAT.md): {}", names(&new));
 }
 
 fn hex(b: &[u8]) -> String {

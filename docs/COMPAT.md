@@ -4,6 +4,14 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
+**Summary (2026-10-12, M7, in progress):** the VDP's ports are timed: a 4-entry write FIFO
+emptied in the access slots (18/16 a line in active display, 205/167 in blanking), the 68000
+held on a full FIFO, on a read and through a 68000-to-VDP DMA, fill and copy paced by the slots,
+stale FIFO data in the bits CRAM and VSRAM do not store, the status register's FIFO bits and
+open-bus bits, the HV counter latch. Nemesis' VDP FIFO Testing ROM: 121/122 (was 49). The
+pinned title checkpoints move with the timing (animation phases, the SSF2 opponent's draw, NBA
+Jam's intro 40 frames later); re-pinned only after review.
+
 **Summary (2026-10-12, M5):** Sega's bank mapper (Super Street Fighter II), the
 24Cxx serial EEPROM (NBA Jam Tournament Edition), the 6-button pad and PAL; every exit title
 reaches its checkpoints (reviewed and pinned). M4's sound (the OPN core, the YM2612, the PSG) awaits
@@ -62,6 +70,14 @@ no failures; `golden.rs` pins each screen (reviewed 2026-10-12, M2).
 | `vdp_planes.md` | 2/2; screen pinned | line H-scroll, 2-cell V-scroll, the window (its glyph cells show plane B through, as on hardware) |
 | `vdp_sprites.md` | 3/3; screen pinned | sizes (consecutive tiles down each column), flips, 20 a line in H40, x = 0 masking, priority, overflow and collision flags |
 | `vdp_shadow.md` | screen pinned | shadow/highlight with the operators over low and high planes. A low-priority operator under a high-priority plane is left out (unsettled) |
+
+## Community test ROMs (M7)
+
+Fetched by `scripts/fetch-tests.*` from their authors' sites, SHA-256 pinned, never committed.
+
+| ROM | Result | Notes |
+|---|---|---|
+| Nemesis, VDP FIFO Testing ("VDP Port Access Test ROM", 11-12-19) | 121/122 | `plum-test/tests/vdp_fifo.rs` reads the ROM's own result records (expected and produced data) and keeps a ratchet. Fails: **16 FIFO Wait States**: it samples the status register after six writes and expects the FIFO to read full for longer on blank lines than Plum keeps it. Cause: Plum spreads the access slots evenly and does not have the hardware's slot positions; a commit latency (tried 16-96 master clocks) breaks other tests, so it is not the gap |
 
 ## Titles
 

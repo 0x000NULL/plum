@@ -58,6 +58,10 @@ Main:
 	bne.s	.line
 	move.l	RES_HINTS,d0
 	CHECK	0,"MASKED BY SR"
+	; printing the check takes lines (its words queue in the VDP's FIFO): unmask at the start
+	; of a line, so the handler is done before the next line's H-int
+.line2:	cmpi.b	#$40,VDP_HV
+	bne.s	.line2
 	move.w	#$2300,sr
 	nop
 	move.l	RES_HINTS,d0
