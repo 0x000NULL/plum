@@ -1,0 +1,28 @@
+[package]
+name = "plum-test"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Plum's headless harness for plum-core: load a cart, run N frames, hash and dump the picture, check test ROMs, run the 68000 SingleStepTests."
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "plum-test"
+path = "src/main.rs"
+
+[dependencies]
+plum-core = { path = "../plum-core", features = ["savestate"] }
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+xxhash-rust = { version = "0.8", features = ["xxh3"] }
+png = "0.18"
+serde = { version = "1", features = ["derive"] }
+toml = "1"
+zip = { version = "8", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+
+[dev-dependencies]
+sha1_smol = "1"

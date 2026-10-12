@@ -1,0 +1,14 @@
+[package]
+name = "plum-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+rust-version.workspace = true
+description = "Plum's C ABI for the Fruit Basket iOS and Android apps (CORE-ABI v1.3, prefix fb_plum_). An rlib: each app's one native library links it."
+
+[lib]
+crate-type = ["rlib"]
+
+[dependencies]
+plum-core = { path = "../plum-core", features = ["savestate"] }

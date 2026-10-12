@@ -1,0 +1,7 @@
+# Shell scripts run inside Linux containers.
+*.sh text eol=lf
+tests/roms/** text eol=lf
+tests/roms/bin/*.md binary
+*.png binary
+*.ico binary
+*.bin binary
