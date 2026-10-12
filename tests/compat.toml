@@ -26,3 +26,18 @@ file = "Gunstar Heroes (USA).md"
 boot = { ssp = "ffffff00", pc = "00000200" }
 input = "gunstar-skip-intro.toml"
 shot = [{ frame = 1400, name = "title", hash = "57e482e17efabddd" }]
+
+# M3: a new game saved to file 1 in Piata, a power cycle with the backup RAM kept, then Continue
+# from file 1 (tests/inputs/ps4-save.toml).
+[[title]]
+name = "ps4-save"
+file = "Phantasy Star IV (USA).md"
+boot = { ssp = "ffff4ff0", pc = "00000220" }
+input = "ps4-save.toml"
+reboot_at = 7800
+shot = [
+    { frame = 7580, name = "file-saved" },
+    { frame = 8460, name = "continue-menu" },
+    { frame = 8560, name = "file-select" },
+    { frame = 8800, name = "continued" },
+]

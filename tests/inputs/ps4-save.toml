@@ -1,0 +1,70 @@
+# Phantasy Star IV: a new game, saved to file 1, a power cycle (compat.toml's reboot_at = 7800),
+# then Continue from file 1 (M3's save checkpoint).
+
+# START skips the intro to the title; START again opens the menu (START only: no save yet); C
+# picks START.
+[[step]]
+at = 400
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 600
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 700
+buttons = ["C"]
+frames = 4
+
+# C through the opening scenes and the prologue, to free play in the Hunters' Guild in Piata
+[[step]]
+at = 1000
+buttons = ["C"]
+frames = 3
+every = 40
+until = 7000
+
+# START opens SYS; C picks SAVE, C picks file 1 ("1-File has been saved"), C closes the message
+[[step]]
+at = 7300
+buttons = ["START"]
+frames = 3
+
+[[step]]
+at = 7420
+buttons = ["C"]
+frames = 3
+
+[[step]]
+at = 7520
+buttons = ["C"]
+frames = 3
+
+[[step]]
+at = 7620
+buttons = ["C"]
+frames = 3
+
+# after the power cycle: START skips the intro, START opens the menu (now CONTINUE, START, ERASE
+# DATA), C picks CONTINUE, C picks file 1
+[[step]]
+at = 8200
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 8400
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 8500
+buttons = ["C"]
+frames = 4
+
+[[step]]
+at = 8600
+buttons = ["C"]
+frames = 4

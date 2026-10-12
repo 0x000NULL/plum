@@ -96,6 +96,16 @@ pub fn open(path: &Path) -> anyhow::Result<Genesis> {
     open_in(path, None)
 }
 
+/// Powers the console off and on again with the cart at `path` (the same one `g` plays), in
+/// `g`'s region, keeping the cart's backup RAM as a frontend keeps its save file.
+pub fn power_cycle(g: &Genesis, path: &Path) -> anyhow::Result<Genesis> {
+    let mut new = open_in(path, Some(g.sys.region))?;
+    if let Some(sram) = g.sram() {
+        new.load_sram(sram);
+    }
+    Ok(new)
+}
+
 /// Opens a cart and runs it for `frames` frames with no input.
 pub fn run(path: &Path, frames: u32) -> anyhow::Result<Genesis> {
     let mut g = open(path)?;

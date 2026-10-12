@@ -35,6 +35,9 @@ struct Args {
     /// Print the CPUs' state at the end.
     #[arg(long)]
     cpu: bool,
+    /// Power cycle after this frame, keeping the cart's backup RAM; frames keep counting.
+    #[arg(long)]
+    reboot_at: Option<u32>,
     /// Print the VDP's registers and the first VSRAM entries at the end.
     #[arg(long)]
     vdp: bool,
@@ -65,7 +68,7 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     };
     let start = std::time::Instant::now();
     let mut shot_err = None;
-    plum_test::run_with_input(&mut g, &script, args.frames, |f, g| {
+    let mut each = |f: u32, g: &mut plum_core::Genesis| {
         if args.shots.contains(&f) {
             if let Some(base) = &args.png {
                 let stem = base.file_stem().unwrap_or_default().to_string_lossy();
@@ -81,7 +84,16 @@ fn run(args: &Args) -> anyhow::Result<bool> {
             }
             println!("shot {f}: {:016x}", plum_test::frame_hash(g));
         }
-    })?;
+    };
+    match args.reboot_at.filter(|&r| r < args.frames) {
+        Some(r) => {
+            plum_test::run_with_input(&mut g, &script, r, &mut each)?;
+            g = plum_test::power_cycle(&g, &args.image)?;
+            println!("power cycle after frame {r}");
+            plum_test::run_with_input_from(&mut g, &script, r, args.frames, &mut each)?;
+        }
+        None => plum_test::run_with_input(&mut g, &script, args.frames, &mut each)?,
+    }
     if let Some(e) = shot_err {
         return Err(e);
     }

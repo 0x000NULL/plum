@@ -5,6 +5,10 @@
 //! `PLUM_COMPAT_RECORD=1` writes each shot to target/compat/<title>-<name>.png and prints its
 //! hash (PNGs are game art: never committed). A shot with no `hash` is unpinned, awaiting the
 //! review: it is written and listed, never passed.
+//!
+//! `reboot_at = N` powers the console off after frame N and on again with the cart's backup RAM
+//! (as a frontend keeps its save file): the save checkpoints (M3). The backup RAM must have been
+//! written by then. Frame numbers, and the input script's, keep counting across the reboot.
 
 use std::collections::HashMap;
 use std::path::Path;
@@ -22,6 +26,7 @@ struct Title {
     #[serde(default)]
     pal: bool,
     input: Option<String>,
+    reboot_at: Option<u32>,
     #[serde(default)]
     shot: Vec<Shot>,
 }
@@ -80,7 +85,7 @@ fn compat_titles() {
             None => plum_test::InputScript::default(),
         };
         let mut bad = Vec::new();
-        plum_test::run_with_input(&mut g, &script, last, |f, g| {
+        let mut check = |f: u32, g: &mut plum_core::Genesis| {
             for s in t.shot.iter().filter(|s| s.frame == f) {
                 let got = format!("{:016x}", plum_test::frame_hash(g));
                 if record || s.hash.is_none() {
@@ -93,8 +98,14 @@ fn compat_titles() {
                     Some(_) => {}
                 }
             }
-        })
-        .unwrap();
+        };
+        let reboot = t.reboot_at.unwrap_or(last).min(last);
+        plum_test::run_with_input(&mut g, &script, reboot, &mut check).unwrap();
+        if reboot < last {
+            assert!(g.sys.sram_dirty, "{}: no backup RAM written by the reboot (frame {reboot})", t.name);
+            g = plum_test::power_cycle(&g, &dir.join(&t.file)).unwrap();
+            plum_test::run_with_input_from(&mut g, &script, reboot, last, &mut check).unwrap();
+        }
         assert!(bad.is_empty(), "{}: shots differ: {}", t.name, bad.join(", "));
         eprintln!("{}: ok", t.name);
     }
