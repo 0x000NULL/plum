@@ -8,6 +8,9 @@
 #   CI keeps the tests dir in the runner's tool cache, outside the workspace checkout cleans).
 # - zexdoc.com and zexall.com (Frank D. Cringle, GPL-2.0) from agn453/ZEXALL at a pinned commit,
 #   SHA-256 checked, into <tests dir>/zex.
+# - Nemesis' VDP FIFO Testing ROM ("VDP Port Access Test ROM", 11-12-19; no licence stated),
+#   from its author's site, SHA-256 checked, into <tests dir>/md/VDPFIFOTesting.zip (M7). Plain
+#   http: the site's certificate has expired; the pin is the check.
 # The Z80 sets come with the Z80 copied from Cherry (docs/CLEAN-ROOM.md).
 set -eu
 DIR="$1"
@@ -51,3 +54,13 @@ for pair in "zexdoc.com 34923a7ed82285d3038b2d54bd64899e12173eebb61f9d07b4fc72e7
         echo "$1: $ZEX_COMMIT"
     fi
 done
+
+mkdir -p "$DIR/md"
+FIFO_SHA=ed07cebe7681e5c09703a017eb8cd4be2dd9cf124766e7ccd1e9f439596e5c58
+if [ -f "$DIR/md/VDPFIFOTesting.zip" ] && echo "$FIFO_SHA  $DIR/md/VDPFIFOTesting.zip" | sha256sum -c --quiet - 2>/dev/null; then
+    echo "VDPFIFOTesting.zip: cached"
+else
+    curl -fsSL --retry 3 -o "$DIR/md/VDPFIFOTesting.zip" "http://nemesis.exodusemulator.com/MegaDrive/Tests/VDPFIFOTesting/VDPFIFOTesting.zip"
+    echo "$FIFO_SHA  $DIR/md/VDPFIFOTesting.zip" | sha256sum -c --quiet - || { echo "VDPFIFOTesting.zip: checksum mismatch" >&2; rm -f "$DIR/md/VDPFIFOTesting.zip"; exit 1; }
+    echo "VDPFIFOTesting.zip: fetched"
+fi

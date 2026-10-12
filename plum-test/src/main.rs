@@ -46,6 +46,10 @@ struct Args {
     /// Run as this region (japan, americas, europe) instead of the header's.
     #[arg(long)]
     region: Option<String>,
+    /// Disassemble the cart's ROM: `ADDR` or `ADDR:COUNT` (hex address, COUNT instructions,
+    /// default 32), then exit.
+    #[arg(long)]
+    disasm: Option<String>,
 }
 
 fn run(args: &Args) -> anyhow::Result<bool> {
@@ -53,6 +57,22 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     let mut g = plum_test::open_in(&args.image, r)?;
     println!("{}", plum_test::boot_line(&args.image, &g));
     if args.boot {
+        return Ok(true);
+    }
+    if let Some(spec) = &args.disasm {
+        let (at, count) = spec.split_once(':').unwrap_or((spec, "32"));
+        let mut pc = u32::from_str_radix(at.trim_start_matches('$'), 16)?;
+        let rom = &g.sys.cart.rom;
+        let read = |a: u32| {
+            let a = a as usize;
+            if a + 1 < rom.len() { u16::from_be_bytes([rom[a], rom[a + 1]]) } else { 0xffff }
+        };
+        for _ in 0..count.parse::<u32>()? {
+            let (text, len) = plum_core::cpu::m68k::disasm::disasm_at(read, pc);
+            let words: Vec<String> = (0..len / 2).map(|i| format!("{:04x}", read(pc + i * 2))).collect();
+            println!("{pc:06x}  {:<20} {text}", words.join(" "));
+            pc += len;
+        }
         return Ok(true);
     }
     let script = match &args.input {

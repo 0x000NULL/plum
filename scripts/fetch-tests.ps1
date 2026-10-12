@@ -7,6 +7,8 @@
   - SingleStepTests/z80 (MIT) at scripts/z80-sst-pin.txt -> $PLUM_TESTS_DIR/z80 (1.3 GB unpacked)
   - zexdoc.com / zexall.com (Frank D. Cringle, GPL-2.0) from agn453/ZEXALL at a pinned commit,
     SHA-256 checked -> $PLUM_TESTS_DIR/zex
+  - Nemesis' VDP FIFO Testing ROM (no licence stated) from its author's site over plain http
+    (the certificate has expired), SHA-256 checked -> $PLUM_TESTS_DIR/md/VDPFIFOTesting.zip
 
 .PARAMETER TestsDir
   Defaults to $env:PLUM_TESTS_DIR, else <repo>/tools/tests.
@@ -69,6 +71,19 @@ foreach ($name in $zex.Keys) {
     $got = (Get-FileHash $p -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($got -ne $zex[$name]) { Remove-Item $p; throw "${name}: checksum mismatch ($got)" }
     Write-Host "${name}: $zexCommit"
+}
+
+$mdDir = Join-Path $TestsDir 'md'
+New-Item -ItemType Directory -Force $mdDir | Out-Null
+$fifo = Join-Path $mdDir 'VDPFIFOTesting.zip'
+$fifoSha = 'ed07cebe7681e5c09703a017eb8cd4be2dd9cf124766e7ccd1e9f439596e5c58'
+if ((Test-Path $fifo) -and ((Get-FileHash $fifo -Algorithm SHA256).Hash.ToLowerInvariant() -eq $fifoSha)) {
+    Write-Host 'VDPFIFOTesting.zip: cached'
+} else {
+    Invoke-WebRequest -Uri 'http://nemesis.exodusemulator.com/MegaDrive/Tests/VDPFIFOTesting/VDPFIFOTesting.zip' -OutFile $fifo -UseBasicParsing
+    $got = (Get-FileHash $fifo -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($got -ne $fifoSha) { Remove-Item $fifo; throw "VDPFIFOTesting.zip: checksum mismatch ($got)" }
+    Write-Host 'VDPFIFOTesting.zip: fetched'
 }
 
 Write-Host ""
