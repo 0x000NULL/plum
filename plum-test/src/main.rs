@@ -2,7 +2,6 @@
 //! Exit status: 0 pass, 1 a check failed (`--expect`), 2 error (bad image, I/O).
 
 use clap::Parser;
-use plum_core::cart::Region;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -49,17 +48,8 @@ struct Args {
     region: Option<String>,
 }
 
-fn region(name: &str) -> anyhow::Result<Region> {
-    Ok(match name.to_ascii_lowercase().as_str() {
-        "japan" | "j" | "jp" => Region::Japan,
-        "americas" | "usa" | "us" | "u" => Region::Americas,
-        "europe" | "eu" | "e" | "pal" => Region::Europe,
-        _ => anyhow::bail!("--region: japan, americas or europe"),
-    })
-}
-
 fn run(args: &Args) -> anyhow::Result<bool> {
-    let r = args.region.as_deref().map(region).transpose()?;
+    let r = args.region.as_deref().map(plum_test::parse_region).transpose()?;
     let mut g = plum_test::open_in(&args.image, r)?;
     println!("{}", plum_test::boot_line(&args.image, &g));
     if args.boot {

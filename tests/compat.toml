@@ -56,3 +56,49 @@ shot = [
     { frame = 1400, name = "bridge", hash = "15a876020ef53832" },
     { frame = 2000, name = "rings-again", hash = "321a357910063445" },
 ]
+
+# M5: Sega's bank mapper (5 MB; its ROM check pages banks 8 and 9 in), the title, and the
+# 6-button pad: Z throws Ryu's heavy punch (tests/inputs/ssf2-six.toml).
+[[title]]
+name = "ssf2"
+file = "Super Street Fighter II (USA).md"
+boot = { ssp = "fffffc00", pc = "00003aaa" }
+input = "ssf2-six.toml"
+shot = [
+    { frame = 2400, name = "title" },
+    { frame = 3150, name = "player-select" },
+    { frame = 3899, name = "fight" },
+    { frame = 3912, name = "z-punch" },
+]
+
+# M5: the EEPROM (24C08 on $200000/$200001) passes its boot check; the title and the attract.
+[[title]]
+name = "nba-jam-te"
+file = "NBA Jam - Tournament Edition (World).md"
+boot = { ssp = "00fffffe", pc = "00000200" }
+shot = [
+    { frame = 900, name = "acclaim" },
+    { frame = 2400, name = "title" },
+    { frame = 3000, name = "attract" },
+]
+
+# M5: the title screen.
+[[title]]
+name = "vectorman"
+file = "Vectorman (USA, Europe).md"
+boot = { ssp = "00000000", pc = "00000200" }
+shot = [
+    { frame = 1300, name = "logo" },
+    { frame = 1499, name = "title" },
+]
+
+# M5: PAL: Sonic 2 (World) run as a European console (313 lines, the version register's PAL bit).
+[[title]]
+name = "sonic2-pal"
+file = "Sonic The Hedgehog 2 (World) (Rev B).md"
+boot = { ssp = "fffffe00", pc = "00000206" }
+region = "europe"
+pal = true
+shot = [
+    { frame = 1000, name = "title" },
+]

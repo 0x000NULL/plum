@@ -1,0 +1,26 @@
+# Super Street Fighter II on the 6-button pad (M5): GAME START, SUPER, Ryu, the fight with
+# Zangief, then Z (heavy punch, a button only the 6-button pad has).
+[[step]]
+at = 2500
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 2750
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 2900
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 3100
+buttons = ["START"]
+frames = 4
+
+[[step]]
+at = 3900
+buttons = ["Z"]
+frames = 3

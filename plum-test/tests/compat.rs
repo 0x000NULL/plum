@@ -6,6 +6,8 @@
 //! hash (PNGs are game art: never committed). A shot with no `hash` is unpinned, awaiting the
 //! review: it is written and listed, never passed.
 //!
+//! `region = "europe"` runs a title as that region (`pal = true` then expects 313 lines).
+//!
 //! `reboot_at = N` powers the console off after frame N and on again with the cart's backup RAM
 //! (as a frontend keeps its save file): the save checkpoints (M3). The backup RAM must have been
 //! written by then. Frame numbers, and the input script's, keep counting across the reboot.
@@ -23,6 +25,8 @@ struct Title {
     name: String,
     file: String,
     boot: Boot,
+    /// Run as this region (japan, americas, europe) instead of the header's.
+    region: Option<String>,
     #[serde(default)]
     pal: bool,
     input: Option<String>,
@@ -74,7 +78,8 @@ fn compat_titles() {
         let bytes = std::fs::read(dir.join(&t.file)).unwrap();
         assert_eq!(&sha1_smol::Sha1::from(&bytes).digest().to_string(), want, "{}: {} sha1", t.name, t.file);
 
-        let mut g = plum_test::open(&dir.join(&t.file)).unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
+        let region = t.region.as_deref().map(|r| plum_test::parse_region(r).unwrap());
+        let mut g = plum_test::open_in(&dir.join(&t.file), region).unwrap_or_else(|e| panic!("{}: {e:#}", t.name));
         assert_eq!(format!("{:08x}", g.cpu.a[7]), t.boot.ssp, "{}: SSP", t.name);
         assert_eq!(format!("{:08x}", g.cpu.instruction_pc()), t.boot.pc, "{}: entry PC", t.name);
         assert_eq!(g.lines(), if t.pal { 313 } else { 262 }, "{}: lines per frame", t.name);

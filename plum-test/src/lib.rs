@@ -86,6 +86,16 @@ pub fn load_cart(path: &Path) -> anyhow::Result<Cart> {
     Cart::load_as(&bytes, format).map_err(|e| anyhow::anyhow!("{}: {e}", path.display()))
 }
 
+/// A region by name: japan, americas (usa, us, u) or europe (eu, e, pal).
+pub fn parse_region(name: &str) -> anyhow::Result<Region> {
+    Ok(match name.to_ascii_lowercase().as_str() {
+        "japan" | "j" | "jp" => Region::Japan,
+        "americas" | "usa" | "us" | "u" => Region::Americas,
+        "europe" | "eu" | "e" | "pal" => Region::Europe,
+        _ => anyhow::bail!("region {name:?}: japan, americas or europe"),
+    })
+}
+
 /// Opens a cart and powers on, in `region` or the one its header prefers.
 pub fn open_in(path: &Path, region: Option<Region>) -> anyhow::Result<Genesis> {
     Ok(Genesis::new(load_cart(path)?, region))
