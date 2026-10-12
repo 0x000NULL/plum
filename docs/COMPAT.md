@@ -4,11 +4,11 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
-**Summary (2026-10-12, M3 in progress):** save states (`Genesis::save_state`) replay frame for
+**Summary (2026-10-12, M3):** save states (`Genesis::save_state`) replay frame for
 frame (`plum-test/tests/states.rs`); cart backup RAM with the $A130F1 mapper register; the
 YM2612's timers and status (its sound is M4). Phantasy Star IV saves to file 1, survives a power
-cycle and Continues; Sonic 2 is played on the 3-button pad into Emerald Hill. Both checkpoints
-await review. Speed (`plum --bench 1800`, `dist`, this workstation): Sonic 2 945 fps (15.8x,
+cycle and Continues; Sonic 2 is played on the 3-button pad into Emerald Hill. Both checkpoints are
+reviewed and pinned. Speed (`plum --bench 1800`, `dist`, this workstation): Sonic 2 945 fps (15.8x,
 p99 1.28 ms), Phantasy Star IV 1008 fps, Streets of Rage 2 1096 fps; no sound yet.
 
 **Summary (2026-10-12, M2, accepted at 8d64c13):** Cherry's Z80, copied (cf478f3), passes in Plum as in
@@ -66,10 +66,10 @@ cart's sha1 (MANIFEST), its reset vectors and its frame length before its shots.
 
 | Title | Checkpoints | Notes |
 |---|---|---|
-| Sonic the Hedgehog 2 (World) (Rev B) | title @900 pinned (M2); `sonic2-play` (M3): title card, run, bridge, rings, awaiting review | the attract demo is two-player Emerald Hill in interlace mode 2 (448 lines), drawn as such |
+| Sonic the Hedgehog 2 (World) (Rev B) | title @900 pinned (M2); `sonic2-play` (M3): title card, run, bridge, rings, pinned | the attract demo is two-player Emerald Hill in interlace mode 2 (448 lines), drawn as such |
 | Streets of Rage 2 (USA) | title @1200 after START at 1000 pinned (M2) | |
 | Gunstar Heroes (USA) | title @1400 after START at 1100 pinned (M2) | needed the YM2612 status to read 0 (not busy) rather than open bus |
-| Phantasy Star IV (USA) | `ps4-save` (M3): saved to file 1, power cycle, Continue, awaiting review | 3 MB ROM with 8 KB odd-byte backup RAM behind $A130F1. The intro's starfield shows as a narrow 8-cell panel: the game copies exactly that 8x32-cell block into plane B (traced to its block copy at $41CBA), so it is taken as the game's comic-panel framing; to confirm at review |
+| Phantasy Star IV (USA) | `ps4-save` (M3): saved to file 1, power cycle, Continue, pinned | 3 MB ROM with 8 KB odd-byte backup RAM behind $A130F1. The intro's starfield shows as a narrow 8-cell panel: the game copies exactly that 8x32-cell block into plane B (traced to its block copy at $41CBA), so it is taken as the game's comic-panel framing; to confirm at review |
 | Vectorman (USA, Europe) | reaches its SEGA screen | not checked further until M5 |
 | NBA Jam Tournament Edition (World) | not yet | its EEPROM is M5 |
 | Super Street Fighter II (USA) | not yet | its mapper is M5 |

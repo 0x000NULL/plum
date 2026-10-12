@@ -28,7 +28,8 @@ input = "gunstar-skip-intro.toml"
 shot = [{ frame = 1400, name = "title", hash = "57e482e17efabddd" }]
 
 # M3: a new game saved to file 1 in Piata, a power cycle with the backup RAM kept, then Continue
-# from file 1 (tests/inputs/ps4-save.toml).
+# from file 1 (tests/inputs/ps4-save.toml). file-saved catches the message as it types ("1-File has
+# been save", the "d." follows by frame 7590). Reviewed and pinned 2026-10-12.
 [[title]]
 name = "ps4-save"
 file = "Phantasy Star IV (USA).md"
@@ -36,22 +37,22 @@ boot = { ssp = "ffff4ff0", pc = "00000220" }
 input = "ps4-save.toml"
 reboot_at = 7800
 shot = [
-    { frame = 7580, name = "file-saved" },
-    { frame = 8460, name = "continue-menu" },
-    { frame = 8560, name = "file-select" },
-    { frame = 8800, name = "continued" },
+    { frame = 7580, name = "file-saved", hash = "67d66be853f38936" },
+    { frame = 8460, name = "continue-menu", hash = "c7f4349f57a7ebdc" },
+    { frame = 8560, name = "file-select", hash = "c1becbb64c13d05f" },
+    { frame = 8800, name = "continued", hash = "89b436c40c48fb9b" },
 ]
 
 # M3: played on the 3-button pad into Emerald Hill Zone (tests/inputs/sonic2-play.toml): the
-# title card, the run, a jump over the bridge, rings after a hit.
+# title card, the run, a jump over the bridge, rings after a hit. Reviewed and pinned 2026-10-12.
 [[title]]
 name = "sonic2-play"
 file = "Sonic The Hedgehog 2 (World) (Rev B).md"
 boot = { ssp = "fffffe00", pc = "00000206" }
 input = "sonic2-play.toml"
 shot = [
-    { frame = 950, name = "title-card" },
-    { frame = 1200, name = "run" },
-    { frame = 1400, name = "bridge" },
-    { frame = 2000, name = "rings-again" },
+    { frame = 950, name = "title-card", hash = "25fbd76ec6e9d8fd" },
+    { frame = 1200, name = "run", hash = "d115764a6dc65736" },
+    { frame = 1400, name = "bridge", hash = "15a876020ef53832" },
+    { frame = 2000, name = "rings-again", hash = "321a357910063445" },
 ]
