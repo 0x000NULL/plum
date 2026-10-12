@@ -5,23 +5,24 @@
 # reviewed the PNGs; until then a shot has no `hash` and is listed as unpinned. The PNGs are never
 # committed (game art). PLUM_COMPAT_RECORD=1 writes them to target/compat/.
 
-# M2 exit: the title screens of Sonic 2, Streets of Rage 2 and Gunstar Heroes.
+# M2 exit: the title screens of Sonic 2, Streets of Rage 2 and Gunstar Heroes (reviewed and
+# pinned 2026-10-12).
 [[title]]
 name = "sonic2"
 file = "Sonic The Hedgehog 2 (World) (Rev B).md"
 boot = { ssp = "fffffe00", pc = "00000206" }
-shot = [{ frame = 900, name = "title" }]
+shot = [{ frame = 900, name = "title", hash = "739571602f96ad4e" }]
 
 [[title]]
 name = "sor2"
 file = "Streets of Rage 2 (USA).md"
 boot = { ssp = "00000000", pc = "00000208" }
 input = "sor2-skip-intro.toml"
-shot = [{ frame = 1200, name = "title" }]
+shot = [{ frame = 1200, name = "title", hash = "4453a3d5441f5209" }]
 
 [[title]]
 name = "gunstar"
 file = "Gunstar Heroes (USA).md"
 boot = { ssp = "ffffff00", pc = "00000200" }
 input = "gunstar-skip-intro.toml"
-shot = [{ frame = 1400, name = "title" }]
+shot = [{ frame = 1400, name = "title", hash = "57e482e17efabddd" }]
