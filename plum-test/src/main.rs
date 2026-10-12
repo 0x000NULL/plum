@@ -35,6 +35,9 @@ struct Args {
     /// Print the CPUs' state at the end.
     #[arg(long)]
     cpu: bool,
+    /// Print the VDP's registers and the first VSRAM entries at the end.
+    #[arg(long)]
+    vdp: bool,
     /// Run as this region (japan, americas, europe) instead of the header's.
     #[arg(long)]
     region: Option<String>,
@@ -88,6 +91,36 @@ fn run(args: &Args) -> anyhow::Result<bool> {
     }
     let hash = format!("{:016x}", plum_test::frame_hash(&g));
     println!("frames={} hash={hash} pc={:08x} ({:.1} fps)", args.frames, g.cpu.instruction_pc(), args.frames as f64 / dt.max(1e-9));
+    if args.vdp {
+        let v = &g.sys.vdp;
+        let regs: Vec<String> = v.reg.iter().enumerate().map(|(i, r)| format!("{i:02}:{r:02x}")).collect();
+        println!("vdp {}", regs.join(" "));
+        let vs: Vec<String> = v.vsram.iter().take(20).map(|w| format!("{w:03x}")).collect();
+        println!("vsram {}", vs.join(" "));
+        let ym = &g.sys.ym.regs;
+        println!(
+            "ym 24-27 {:02x?} part1 set {} part2 set {}; z80 running {} pc {:04x}",
+            &ym[0x24..0x28],
+            ym[..256].iter().filter(|&&b| b != 0).count(),
+            ym[256..].iter().filter(|&&b| b != 0).count(),
+            g.sys.z80_running(),
+            g.z80.pc
+        );
+        // the planes' name tables: which cells of rows 0-31 are not zero (one char per 2 cells)
+        for (name, base) in [("A", (v.reg[2] as usize & 0x38) << 10), ("B", (v.reg[4] as usize & 7) << 13)] {
+            println!("plane {name} at {base:04x}");
+            for row in 0..32 {
+                let cells: String = (0..64)
+                    .step_by(2)
+                    .map(|c| {
+                        let a = base + (row * 64 + c) * 2;
+                        if v.vram[a] | v.vram[a + 1] | v.vram[a + 2] | v.vram[a + 3] != 0 { '#' } else { '.' }
+                    })
+                    .collect();
+                println!("  {row:02} {cells}");
+            }
+        }
+    }
     if args.cpu {
         let c = &g.cpu;
         println!(

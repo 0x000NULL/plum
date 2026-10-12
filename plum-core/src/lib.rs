@@ -6,6 +6,7 @@ pub mod cart;
 pub mod cpu;
 pub mod system;
 pub mod vdp;
+pub mod ym2612;
 
 use cart::{Cart, Region};
 use cpu::m68k::M68k;

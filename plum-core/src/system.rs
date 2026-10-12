@@ -7,6 +7,7 @@ use crate::cart::{Cart, Region};
 use crate::cpu::m68k::Bus;
 use crate::cpu::z80::Z80Bus;
 use crate::vdp::{DmaRequest, Vdp};
+use crate::ym2612::Ym2612;
 
 /// Master clocks (53.693175 MHz NTSC, 53.203424 MHz PAL) per 68000 clock.
 pub const M68K_DIVIDER: u64 = 7;
@@ -42,6 +43,8 @@ pub struct System {
     /// The Z80's 8 KB.
     pub zram: Vec<u8>,
     pub vdp: Vdp,
+    /// The YM2612's ports, timers and status (its sound arrives at M4).
+    pub ym: Ym2612,
     pub region: Region,
     /// Master clocks since power-on.
     pub clock: u64,
@@ -79,6 +82,7 @@ impl System {
             ram: vec![0; 0x10000],
             zram: vec![0; 0x2000],
             vdp: Vdp::new(region.pal()),
+            ym: Ym2612::new(),
             region,
             clock: 0,
             frame_start: 0,
@@ -265,8 +269,8 @@ impl System {
                 }
                 match addr & 0xFFFF {
                     a @ 0x0000..=0x3FFF => self.zram[(a & 0x1FFF) as usize],
-                    // the YM2612's status: not busy, no timer flags (M4)
-                    0x4000..=0x5FFF => 0,
+                    // the YM2612's status, at each of its four ports and their mirrors
+                    0x4000..=0x5FFF => self.ym.status(self.clock),
                     _ => 0xFF,
                 }
             }
@@ -319,10 +323,12 @@ impl System {
             }
             0xA1_30F1 => self.mapper_write(v),
             0xA0_0000..=0xA0_FFFF => {
-                if self.z80_bus_held()
-                    && let a @ 0x0000..=0x3FFF = addr & 0xFFFF
-                {
-                    self.zram[(a & 0x1FFF) as usize] = v;
+                if self.z80_bus_held() {
+                    match addr & 0xFFFF {
+                        a @ 0x0000..=0x3FFF => self.zram[(a & 0x1FFF) as usize] = v,
+                        a @ 0x4000..=0x5FFF => self.ym.write(a as u8 & 3, v, self.clock),
+                        _ => {}
+                    }
                 }
             }
             0xA1_0000..=0xA1_001F => self.io_write(addr, v),
@@ -485,15 +491,14 @@ impl Bus for System {
     }
 }
 
-/// The Z80's side: 8 KB RAM at 0000h (mirrored to 3FFFh), the YM2612 at 4000h (M4), the bank
+/// The Z80's side: 8 KB RAM at 0000h (mirrored to 3FFFh), the YM2612 at 4000h, the bank
 /// register at 6000h (written a bit at a time, LSB first), the VDP/PSG at 7F00h, and the 32 KB
 /// window onto the 68000's bus at 8000h.
 impl Z80Bus for System {
     fn read(&mut self, addr: u16) -> u8 {
         match addr {
             0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize],
-            // the YM2612's status: not busy, no timer flags (M4)
-            0x4000..=0x5FFF => 0,
+            0x4000..=0x5FFF => self.ym.status(self.clock),
             0x8000..=0xFFFF => self.z80_bank_read(addr),
             _ => 0xFF,
         }
@@ -502,6 +507,7 @@ impl Z80Bus for System {
     fn write(&mut self, addr: u16, val: u8) {
         match addr {
             0x0000..=0x3FFF => self.zram[(addr & 0x1FFF) as usize] = val,
+            0x4000..=0x5FFF => self.ym.write(addr as u8 & 3, val, self.clock),
             0x6000..=0x60FF => self.z80_bank = (self.z80_bank >> 1 | (val as u32 & 1) << 8) & 0x1FF,
             0x8000..=0xFFFF => {
                 let a = self.z80_bank << 15 | (addr as u32 & 0x7FFF);
