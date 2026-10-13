@@ -9,6 +9,8 @@
     SHA-256 checked -> $PLUM_TESTS_DIR/zex
   - Nemesis' VDP FIFO Testing ROM (no licence stated) from its author's site over plain http
     (the certificate has expired), SHA-256 checked -> $PLUM_TESTS_DIR/md/VDPFIFOTesting.zip
+  - r57shell's vdp_tests.bin (no licence stated) from his site, SHA-256 checked
+    -> $PLUM_TESTS_DIR/md/vdp_tests.bin
 
 .PARAMETER TestsDir
   Defaults to $env:PLUM_TESTS_DIR, else <repo>/tools/tests.
@@ -84,6 +86,17 @@ if ((Test-Path $fifo) -and ((Get-FileHash $fifo -Algorithm SHA256).Hash.ToLowerI
     $got = (Get-FileHash $fifo -Algorithm SHA256).Hash.ToLowerInvariant()
     if ($got -ne $fifoSha) { Remove-Item $fifo; throw "VDPFIFOTesting.zip: checksum mismatch ($got)" }
     Write-Host 'VDPFIFOTesting.zip: fetched'
+}
+
+$r57 = Join-Path $mdDir 'vdp_tests.bin'
+$r57Sha = '207cd17db44a2142d97797d4c3f60bcf71a61994cbb8e46ded29b776f7a63f19'
+if ((Test-Path $r57) -and ((Get-FileHash $r57 -Algorithm SHA256).Hash.ToLowerInvariant() -eq $r57Sha)) {
+    Write-Host 'vdp_tests.bin: cached'
+} else {
+    Invoke-WebRequest -Uri 'https://elektropage.ru/r57shell/vdp_tests.bin' -OutFile $r57 -UseBasicParsing
+    $got = (Get-FileHash $r57 -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($got -ne $r57Sha) { Remove-Item $r57; throw "vdp_tests.bin: checksum mismatch ($got)" }
+    Write-Host 'vdp_tests.bin: fetched'
 }
 
 Write-Host ""

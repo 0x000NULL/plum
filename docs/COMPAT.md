@@ -87,6 +87,19 @@ Fetched by `scripts/fetch-tests.*` from their authors' sites, SHA-256 pinned, ne
 |---|---|---|
 | Nemesis, VDP FIFO Testing ("VDP Port Access Test ROM", 11-12-19) | 121/122 | `plum-test/tests/vdp_fifo.rs` reads the ROM's own result records (expected and produced data) and keeps a ratchet. Fails: **16 FIFO Wait States**: it samples the status register after six writes and expects the FIFO to read full for longer on blank lines than Plum keeps it. Cause: Plum spreads the access slots evenly and does not have the hardware's slot positions; a commit latency (tried 16-96 master clocks) breaks other tests, so it is not the gap |
 
+| r57shell, vdp_tests.bin (FLEMTEAM 2013; elektropage.ru/r57shell, posted by him in SpritesMind t=1585) | screen-only; 7 shots in `plum-test/tests/r57_vdp.rs`, pinned after review | Each test says what must be seen. **Redraw Time 1** (must see the right column of spheres): the column shows on every other frame, in a 320-wide frame each frame; whether hardware shows it every frame is not settled (the thread has CRT photos and a video, no frame captures). **Redraw Time 2** (must not see it): not seen. **Redraw Time 4** (no whole-screen blinking): none. **Blink** (register 0 bit 0, must blink): blinks. **Colors 1** (same colours within each block): yes. From tests 1-2 Plum takes the next frame's width on the line before line 0, about 1000 master clocks in. Redraw Time 3 and the interactive Colors 2/3 (shadow/highlight by colour, priority and layer, judged by eye against hardware) are not checked |
+| Nemesis, Sprite Masking test | skipped | no author-hosted copy found (his site's Tests directory has only the FIFO ROM's path; the copy found is on the Internet Archive) |
+
+## Mid-line effects and interlace (M7)
+
+- The exit titles' raster effects are line-granular: H-int handlers changing CRAM, scroll and
+  registers between lines (Sonic 2's water palette, its title's sky), which Plum shows because
+  it draws each line at H-blank with the state of that moment. No exit title changes the picture
+  within a line; per-pixel changes (CRAM writes mid-line, "CRAM dots") are after v1.0.
+- Interlace mode 2 (8x16 cells, 448 lines; Sonic 2's two-player screens and attract) renders
+  each field into its lines of a 448-line frame, the other field kept from the frame before.
+  Field-accurate output for a TV is after v1.0.
+
 ## Titles
 
 Exit titles (in `PLUM_ROMS`): Sonic the Hedgehog 2, Streets of Rage 2, Gunstar Heroes, Phantasy

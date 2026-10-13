@@ -11,6 +11,8 @@
 # - Nemesis' VDP FIFO Testing ROM ("VDP Port Access Test ROM", 11-12-19; no licence stated),
 #   from its author's site, SHA-256 checked, into <tests dir>/md/VDPFIFOTesting.zip (M7). Plain
 #   http: the site's certificate has expired; the pin is the check.
+# - r57shell's vdp_tests.bin (FLEMTEAM 2013; no licence stated), from his site, SHA-256 checked,
+#   into <tests dir>/md/vdp_tests.bin (M7).
 # The Z80 sets come with the Z80 copied from Cherry (docs/CLEAN-ROOM.md).
 set -eu
 DIR="$1"
@@ -63,4 +65,13 @@ else
     curl -fsSL --retry 3 -o "$DIR/md/VDPFIFOTesting.zip" "http://nemesis.exodusemulator.com/MegaDrive/Tests/VDPFIFOTesting/VDPFIFOTesting.zip"
     echo "$FIFO_SHA  $DIR/md/VDPFIFOTesting.zip" | sha256sum -c --quiet - || { echo "VDPFIFOTesting.zip: checksum mismatch" >&2; rm -f "$DIR/md/VDPFIFOTesting.zip"; exit 1; }
     echo "VDPFIFOTesting.zip: fetched"
+fi
+
+R57_SHA=207cd17db44a2142d97797d4c3f60bcf71a61994cbb8e46ded29b776f7a63f19
+if [ -f "$DIR/md/vdp_tests.bin" ] && echo "$R57_SHA  $DIR/md/vdp_tests.bin" | sha256sum -c --quiet - 2>/dev/null; then
+    echo "vdp_tests.bin: cached"
+else
+    curl -fsSL --retry 3 -o "$DIR/md/vdp_tests.bin" "https://elektropage.ru/r57shell/vdp_tests.bin"
+    echo "$R57_SHA  $DIR/md/vdp_tests.bin" | sha256sum -c --quiet - || { echo "vdp_tests.bin: checksum mismatch" >&2; rm -f "$DIR/md/vdp_tests.bin"; exit 1; }
+    echo "vdp_tests.bin: fetched"
 fi
