@@ -4,7 +4,12 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
-**Summary (2026-10-12, M7, in progress):** the VDP's ports are timed: a 4-entry write FIFO
+**Summary (2026-10-12, M8):** the speed gate, `scripts/bench-m8.sh` (dist profile, best of two,
+each exit title from power-on to its compat checkpoint on its pinned hash): every row passes on
+the development PC; the slowest, NBA Jam TE's attract, 746 fps, p99 2.09 ms (gate 16.7 ms).
+The Apple A18 Pro run is separate. Per-game status below ("Per game at v1.0").
+
+**Summary (2026-10-12, M7, closed at fd352fd):** the VDP's ports are timed: a 4-entry write FIFO
 emptied in the access slots (18/16 a line in active display, 205/167 in blanking), the 68000
 held on a full FIFO, on a read and through a 68000-to-VDP DMA, fill and copy paced by the slots,
 stale FIFO data in the bits CRAM and VSRAM do not store, the status register's FIFO bits and
@@ -115,6 +120,22 @@ cart's sha1 (MANIFEST), its reset vectors and its frame length before its shots.
 | Vectorman (USA, Europe) | `vectorman` (M5): logo, title, pinned | |
 | NBA Jam Tournament Edition (World) | `nba-jam-te` (M5): Acclaim logo, title, attract, pinned | a 24C08 serial EEPROM (1 KB) with SCL at $200000 bit 0 and SDA at $200001 bit 0. No header field declares it, so `eeprom::spec_for` knows the cart by its serial (T-81406): a hardware wiring table, the same kind of fact as a mapper, traced from the game's own routines ($AC4-$CE0; it reads word addresses 0-3FCh at boot). Without it the game stops on blue stripes after its EEPROM handshake fails. The title's static background is taken as the game's (deterministic, the logo crisp over it; reviewed M5); M7: confirm against a hardware capture if one turns up |
 | Super Street Fighter II (USA) | `ssf2` (M5): title, player select, fight, a Z punch on the 6-button pad, pinned | 5 MB on Sega's bank mapper ($A130F3-$A130FF); its boot sums its ROM in 512 KB chunks, paging banks 8 and 9 in, and stops on a red screen if any differs. Its header lists the 6-button pad, so Plum plugs one in |
+
+## Per game at v1.0
+
+The launcher's words (`scripts/site-data.py` writes them to compat.txt): playable, in-game, menus,
+boots, nothing. Nothing is "playable" yet: no game has been finished on Plum. Speed: bench-m8.sh
+on the development PC (dist, best of two, p99 over frames 61 on).
+
+| Title | Status | Furthest checked | Known issues | Speed (fps, p99) |
+|---|---|---|---|---|
+| Sonic the Hedgehog 2 (World) (Rev B) | in-game | Emerald Hill played on the 3-button pad; the title as a PAL console | none known; two-player interlace drawn per field | 772, 1.76 ms (play); PAL title 796, 1.67 ms |
+| Phantasy Star IV (USA) | in-game | a new game saved in Piata, a power cycle, Continue | the intro's narrow starfield taken as the game's own framing | 809, 1.96 ms |
+| Super Street Fighter II (USA) | in-game | a fight on the 6-button pad, Z's heavy punch | none known | 945, 1.56 ms |
+| Streets of Rage 2 (USA) | menus | the title | not played past it | 958, 1.35 ms |
+| Gunstar Heroes (USA) | menus | the title | not played past it | 1032, 1.36 ms |
+| NBA Jam Tournament Edition (World) | menus | the EEPROM's boot check, the title, the attract game | the title's static not checked against hardware | 746, 2.09 ms |
+| Vectorman (USA, Europe) | menus | the title | not played past it | 800, 1.54 ms |
 
 ## Out of scope for v1.0
 

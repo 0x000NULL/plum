@@ -10,13 +10,13 @@ use plum_core::cart::Cart;
 
 /// (frame, name, pinned hash). RIGHT is pressed at frame 200 and every 120 frames after.
 const SHOTS: &[(u32, &str, Option<u64>)] = &[
-    (151, "redraw1-a", None),
-    (152, "redraw1-b", None),
-    (251, "redraw2", None),
-    (491, "redraw4", None),
-    (620, "blink-off", None),
-    (630, "blink-on", None),
-    (730, "colors1", None),
+    (151, "redraw1-a", Some(0x64aa5b6ab49c7972)),
+    (152, "redraw1-b", Some(0x01c32e939b7c619f)),
+    (251, "redraw2", Some(0xed1d0bcb8652fcf6)),
+    (491, "redraw4", Some(0xc9b51e2684935537)),
+    (620, "blink-off", Some(0xb4ef481fee460b09)),
+    (630, "blink-on", Some(0xa0eecb38c7a51757)),
+    (730, "colors1", Some(0xfbac59bc2f19120e)),
 ];
 
 #[test]

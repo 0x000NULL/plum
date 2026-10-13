@@ -92,6 +92,9 @@ pub struct Cli {
     /// Headless / bench: an input script (plum-test's TOML format).
     #[arg(long, value_name = "TOML")]
     pub input: Option<PathBuf>,
+    /// Headless / bench: run as this region (japan, americas, europe) instead of the header's.
+    #[arg(long, value_name = "REGION")]
+    pub region: Option<String>,
 }
 
 impl Cli {

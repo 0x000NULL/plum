@@ -95,10 +95,14 @@ fn input_script(cli: &Cli) -> Result<plum_test::InputScript> {
     })
 }
 
+fn region(cli: &Cli) -> Result<Option<plum_core::cart::Region>> {
+    cli.region.as_deref().map(plum_test::parse_region).transpose()
+}
+
 /// `--headless`: run the cart for `--frames`, print the frame hash, optionally dump the picture.
 fn headless(cli: &Cli) -> Result<()> {
     let rom = cli.rom.as_ref().ok_or_else(|| anyhow!("--headless needs a cart image"))?;
-    let mut g = plum_test::open(rom)?;
+    let mut g = plum_test::open_in(rom, region(cli)?)?;
     let script = input_script(cli)?;
     plum_test::run_with_input(&mut g, &script, cli.frames, |_, _| {})?;
     if let Some(p) = &cli.dump {
@@ -115,7 +119,7 @@ fn headless(cli: &Cli) -> Result<()> {
 fn bench(cli: &Cli) -> Result<()> {
     let rom = cli.rom.as_ref().ok_or_else(|| anyhow!("--bench needs a cart image"))?;
     let frames = cli.bench.unwrap_or(600);
-    let mut console = glue::Console::open(rom)?;
+    let mut console = glue::Console::open_in(rom, region(cli)?)?;
     let script = input_script(cli)?;
     let mut sound = Vec::new();
     let (mut worst, mut worst60) = (0f64, 0f64);

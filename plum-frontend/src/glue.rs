@@ -77,6 +77,11 @@ impl Console {
         Ok(Console::new(plum_test::open(image)?, image))
     }
 
+    /// The same, as a console of `region` (the header's when None).
+    pub fn open_in(image: &Path, region: Option<plum_core::cart::Region>) -> Result<Console> {
+        Ok(Console::new(plum_test::open_in(image, region)?, image))
+    }
+
     pub fn run_frame(&mut self) {
         self.g.run_frame();
         self.refresh_frame();
