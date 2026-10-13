@@ -4,27 +4,43 @@
        callout, right-aligned keycaps end there) and x=378 (right callouts start there). Callout
        rows, top y of each 22px keycap row: left D-pad 124 (label) / 146 (keys); right MODE 20,
        Z 56, Y 92, X 128, C 164, B 200, A 236, START 272. Red dots mark the button each leader
-       points at. -->
-  <path d="M170 80C220 70 284 70 334 80C360 86 368 110 366 140C364 180 352 214 326 222C306 228 292 214 278 204L226 204C212 214 198 228 178 222C152 214 140 180 138 140C136 110 144 86 170 80Z" fill="#F4EFE3"/>
-  <rect x="318" y="72" width="18" height="6" rx="3" fill="#E7E0CF"/>
-  <path d="M176 122h12v12h12v12h-12v12h-12v-12h-12v-12h12z" fill="#E7E0CF"/>
-  <rect x="242" y="132" width="20" height="8" rx="4"/>
-  <circle cx="290" cy="132" r="6"/>
-  <circle cx="310" cy="122" r="6"/>
-  <circle cx="330" cy="112" r="6"/>
-  <circle cx="296" cy="156" r="8"/>
-  <circle cx="318" cy="146" r="8"/>
-  <circle cx="340" cy="136" r="8"/>
+       points at. The top row slopes down to the left and the bottom row sits below it, so each
+       leader reaches its button between the others (every leader clears every other button by
+       3 px or more). -->
+  <path d="M188 78C228 66 296 66 336 78C366 86 378 116 376 150C374 192 354 226 324 230C302 233 290 218 276 210L228 210C214 218 202 233 180 230C150 226 132 192 130 150C128 116 140 86 188 78Z" fill="#F4EFE3"/>
+  <path d="M196 88C234 78 290 78 328 88" stroke-width="1.2"/>
+  <path d="M232 202L272 202" stroke-width="1.2"/>
+  <rect x="335" y="74" width="14" height="6" rx="3" fill="#E7E0CF"/>
+  <circle cx="192" cy="146" r="27" fill="#E7E0CF" stroke-width="1.2"/>
+  <path d="M185 125h14v14h14v14h-14v14h-14v-14h-14v-14h14z" fill="#F4EFE3"/>
+  <circle cx="192" cy="146" r="3" stroke-width="1.2"/>
+  <rect x="240" y="150" width="24" height="9" rx="4.5" fill="#E7E0CF"/>
+  <g fill="#F4EFE3">
+    <circle cx="286" cy="124" r="7.5"/>
+    <circle cx="308" cy="112" r="7.5"/>
+    <circle cx="330" cy="100" r="7.5"/>
+    <circle cx="294" cy="174" r="9.5"/>
+    <circle cx="318" cy="162" r="9.5"/>
+    <circle cx="342" cy="150" r="9.5"/>
+  </g>
+  <g stroke-width="0.8">
+    <circle cx="286" cy="124" r="4.5"/>
+    <circle cx="308" cy="112" r="4.5"/>
+    <circle cx="330" cy="100" r="4.5"/>
+    <circle cx="294" cy="174" r="6"/>
+    <circle cx="318" cy="162" r="6"/>
+    <circle cx="342" cy="150" r="6"/>
+  </g>
   <g stroke-width="1">
-    <path d="M170 140 L126 157"/>
-    <path d="M327 75 L378 31"/><path d="M334 108 L378 67"/><path d="M314 120 L378 103"/>
-    <path d="M294 131 L378 139"/><path d="M346 140 L378 175"/><path d="M322 151 L378 211"/>
-    <path d="M300 161 L378 247"/><path d="M256 137 L378 283"/>
+    <path d="M166 152 L126 157"/>
+    <path d="M348 76 L378 31"/><path d="M336.2 95.8 L378 67"/><path d="M313.5 117 L378 103"/>
+    <path d="M293.4 125.2 L378 139"/><path d="M349.8 155.4 L378 175"/><path d="M325.4 168 L378 211"/>
+    <path d="M301.2 180.2 L378 247"/><path d="M260 156 L378 283"/>
   </g>
   <g fill="#C8322A" stroke="none">
-    <circle cx="170" cy="140" r="2.6"/>
-    <circle cx="327" cy="75" r="2.6"/><circle cx="334" cy="108" r="2.6"/><circle cx="314" cy="120" r="2.6"/>
-    <circle cx="294" cy="131" r="2.6"/><circle cx="346" cy="140" r="2.6"/><circle cx="322" cy="151" r="2.6"/>
-    <circle cx="300" cy="161" r="2.6"/><circle cx="256" cy="137" r="2.6"/>
+    <circle cx="166" cy="152" r="2.6"/>
+    <circle cx="348" cy="76" r="2.6"/><circle cx="336.2" cy="95.8" r="2.6"/><circle cx="313.5" cy="117" r="2.6"/>
+    <circle cx="293.4" cy="125.2" r="2.6"/><circle cx="349.8" cy="155.4" r="2.6"/><circle cx="325.4" cy="168" r="2.6"/>
+    <circle cx="301.2" cy="180.2" r="2.6"/><circle cx="260" cy="156" r="2.6"/>
   </g>
 </svg>
