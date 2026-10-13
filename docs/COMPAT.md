@@ -4,6 +4,9 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
+**Shipped (2026-10-13): v1.0.0**, tag on 8731c2e (release run 38336843042): desktop v1.0.0 (Windows, Linux, macOS x64/arm64) on the Fruit Basket site feed and in launcher
+v1.4.0; in the apps, Android v0.6.0 and TestFlight 0.8.0 (build 20261013.0351).
+
 **Summary (2026-10-12, M8):** the speed gate, `scripts/bench-m8.sh` (dist profile, best of two,
 each exit title from power-on to its compat checkpoint on its pinned hash): every row passes on
 the development PC; the slowest, NBA Jam TE's attract, 746 fps, p99 2.09 ms (gate 16.7 ms).

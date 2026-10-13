@@ -5,6 +5,9 @@
 The first release: a cycle-accurate Genesis / Mega Drive emulator for Windows, Linux and macOS, and
 the core for the Fruit Basket mobile apps. No BIOS, ever.
 
+Shipped as desktop v1.0.0 (Windows, Linux, macOS x64/arm64) on the Fruit Basket site feed and in launcher
+v1.4.0; in the apps, Android v0.6.0 and TestFlight 0.8.0 (build 20261013.0351).
+
 - The 68000 (every instruction, bus cycle by bus cycle), Cherry's Z80 for sound, the VDP (both
   planes, the window, sprites with their limits and masking, priorities, shadow/highlight,
   interlace, DMA, interrupts), and the console's memory map.
