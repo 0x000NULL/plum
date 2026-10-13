@@ -80,6 +80,11 @@ pub struct Vdp {
     pub dma: Option<Dma>,
     /// The master clock of the next access slot not yet run.
     pub slot_clock: u64,
+    /// The width the next frame draws at, sampled on the line before line 0 (see `run_frame`).
+    pub next_h40: Option<bool>,
+    /// The last register 12 write: its clock and the value before it (to read the register as it
+    /// was at an earlier clock).
+    pub reg12_write: (u64, u8),
     /// The current frame's line 0 and its line count (the system's), for the slot timing.
     pub frame_start: u64,
     pub lines: u32,
@@ -143,6 +148,8 @@ impl Vdp {
             fifo_len: 0,
             dma: None,
             slot_clock: 0,
+            next_h40: None,
+            reg12_write: (0, 0),
             frame_start: 0,
             lines: if pal { 313 } else { 262 },
             frame: vec![0xFF00_0000; MAX_W * MAX_H],
@@ -509,6 +516,9 @@ impl Vdp {
             // Mode 4 (register 1 bit 2 clear) only registers 0-10 exist
             let r = ((v >> 8) & 0x1F) as usize;
             if r < 24 && (r <= 10 || self.reg[1] & 0x04 != 0) {
+                if r == 12 {
+                    self.reg12_write = (self.slot_clock, self.reg[12]);
+                }
                 self.reg[r] = v as u8;
             }
             self.code = (self.code & 0x3C) | 0x02;
@@ -580,8 +590,15 @@ impl Vdp {
     // ---- timing ----
 
     /// Sets the frame's size from the mode registers (at the start of a frame).
+    /// H40 as register 12 was at master clock `t` (the last write's previous value if it came
+    /// later).
+    pub fn h40_at(&self, t: u64) -> bool {
+        let r = if self.reg12_write.0 > t { self.reg12_write.1 } else { self.reg[12] };
+        r & 0x81 != 0
+    }
+
     pub fn latch_mode(&mut self) {
-        self.frame_w = if self.h40() { 320 } else { 256 };
+        self.frame_w = if self.next_h40.take().unwrap_or(self.h40()) { 320 } else { 256 };
         let lines = self.active_lines() as usize;
         self.frame_h = if self.interlace2() { lines * 2 } else { lines };
     }
@@ -694,7 +711,8 @@ impl Vdp {
 
     /// Replaces plane A with the window where the window is.
     fn draw_window(&mut self, line: u32, width: u32, cell_h: u32) {
-        let h40 = self.h40();
+        // the frame's width as latched (`latch_mode`), not the live register
+        let h40 = self.frame_w == 320;
         let base = if h40 { (self.reg[3] as usize & 0x3C) << 10 } else { (self.reg[3] as usize & 0x3E) << 10 };
         let wcells = if h40 { 64 } else { 32 };
         let screen_line = if cell_h == 16 { line / 2 } else { line };
@@ -711,7 +729,8 @@ impl Vdp {
     /// Evaluates and draws the sprites on `line` into `line_s`.
     fn draw_sprites(&mut self, line: u32, width: u32, cell_h: u32) {
         self.line_s[..width as usize].fill(0);
-        let h40 = self.h40();
+        // the frame's width as latched (`latch_mode`), not the live register
+        let h40 = self.frame_w == 320;
         let base = if h40 { (self.reg[5] as usize & 0x7E) << 9 } else { (self.reg[5] as usize & 0x7F) << 9 };
         let (max_sprites, max_line, max_px) = if h40 { (80, 20, 320) } else { (64, 16, 256) };
         let interlace = cell_h == 16;
@@ -797,7 +816,9 @@ impl Vdp {
         let w = self.frame_w;
         let row = y * w;
         let backdrop = self.reg[7] & 63;
-        if !self.display_on() {
+        // register 0 bit 0 blanks the picture too (r57shell's VDP Blink Test: "You MUST SEE
+        // blinking of whole screen")
+        if !self.display_on() || self.reg[0] & 0x01 != 0 {
             let c = rgba(self.cram[backdrop as usize]);
             self.frame[row..row + w].fill(c);
             return;

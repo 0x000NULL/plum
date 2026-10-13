@@ -205,6 +205,13 @@ impl Genesis {
                 self.z80.int_line = false;
             }
             self.sys.vdp.hblank = false;
+            if line == lines - 1 {
+                // the VDP takes the next frame's width (register 12, H32/H40) on the line before
+                // line 0, about 1000 master clocks in: r57shell's VDP Redraw Time tests 1 and 2
+                // switch to H40 for 931-1082 there (seen) and until 920-932 (not seen)
+                self.run_until(start + 1000);
+                self.sys.vdp.next_h40 = Some(self.sys.vdp.h40_at(start + 1000));
+            }
             self.run_until(start + HBLANK_AT);
             self.sys.vdp.hblank = true;
             self.sys.vdp_sync();
