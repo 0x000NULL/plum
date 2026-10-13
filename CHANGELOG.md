@@ -1,8 +1,9 @@
 # Changelog
 
-## Unreleased
+## v1.0.0 — 2026-10-13
 
-Plum has had no release yet; v1.0.0 is the first. What it does so far:
+The first release: a cycle-accurate Genesis / Mega Drive emulator for Windows, Linux and macOS, and
+the core for the Fruit Basket mobile apps. No BIOS, ever.
 
 - The 68000 (every instruction, bus cycle by bus cycle), Cherry's Z80 for sound, the VDP (both
   planes, the window, sprites with their limits and masking, priorities, shadow/highlight,
@@ -16,3 +17,12 @@ Plum has had no release yet; v1.0.0 is the first. What it does so far:
 - The desktop player: library, pause panel, eight save-state slots plus resume, rewind,
   fast-forward, settings.
 - `plum-ffi`: CORE-ABI v1.3 for the Fruit Basket iOS and Android apps (`fb_plum_*`).
+- The VDP's port timing: the 4-entry write FIFO in the access slots, DMA paced by them, the
+  status register's FIFO and DMA bits, the HV counter latch (Nemesis' VDP FIFO Testing ROM:
+  121/122).
+- Speed: every exit title well inside a frame on an Apple A18 Pro (p99 4.04 ms at worst).
+
+Checked against: the 68000 SingleStepTests (317,500/317,500), the Z80's (1,604,000) and
+zexdoc/zexall, Plum's own VDP test ROMs, Nemesis' VDP FIFO Testing ROM, r57shell's VDP tests,
+and checkpoints in Sonic the Hedgehog 2, Streets of Rage 2, Gunstar Heroes, Phantasy Star IV,
+Super Street Fighter II, NBA Jam Tournament Edition and Vectorman (`docs/COMPAT.md`).

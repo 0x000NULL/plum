@@ -3,7 +3,7 @@ resolver = "3"
 members = ["plum-core", "plum-test", "plum-frontend", "plum-ffi"]
 
 [workspace.package]
-version = "0.0.0"
+version = "1.0.0"
 edition = "2024"
 license = "MIT"
 authors = ["Ethan Aldrich"]
