@@ -7,7 +7,14 @@ a golden is pinned only after its PNG has been reviewed.
 **Summary (2026-10-12, M8):** the speed gate, `scripts/bench-m8.sh` (dist profile, best of two,
 each exit title from power-on to its compat checkpoint on its pinned hash): every row passes on
 the development PC; the slowest, NBA Jam TE's attract, 746 fps, p99 2.09 ms (gate 16.7 ms).
-The Apple A18 Pro run is separate. Per-game status below ("Per game at v1.0").
+Per-game status below ("Per game at v1.0").
+
+**Speed: the A18 Pro gate PASSED (2026-10-13, on bc7143f):**
+9 of 9 rows, every hash matching. p99: Sonic 2 1.50 ms (title) / 1.49 ms (Emerald Hill), PAL
+1.41, Streets of Rage 2 1.18, Gunstar Heroes 1.35, Phantasy Star IV 1.31, Super Street Fighter II
+1.18, NBA Jam TE 2.55, Vectorman 4.04 ms at 496 fps (the heaviest row). Speed notes: one of the
+two runs each of NBA Jam TE and Vectorman was noisy (a worst frame of 23.9 ms in one run); the
+gate takes the better run's p99, and worst frames are reported, not gated.
 
 **Summary (2026-10-12, M7, closed at fd352fd):** the VDP's ports are timed: a 4-entry write FIFO
 emptied in the access slots (18/16 a line in active display, 205/167 in blanking), the 68000
