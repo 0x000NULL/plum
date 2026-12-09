@@ -4,7 +4,7 @@ Every test ROM and title checked, with its result. Each failure states its cause
 in `tests/golden.toml` (test ROMs) and `tests/compat.toml` (titles, with xxh3 frame checkpoints);
 a golden is pinned only after its PNG has been reviewed.
 
-**Shipped (2026-10-13): v1.0.0**, tag on 8731c2e (release run 38336843042): desktop v1.0.0 (Windows, Linux, macOS x64/arm64) on the Fruit Basket site feed and in launcher
+**Shipped (2026-10-13): v1.0.0**, tag on c3cdba1 (release run 38336843042): desktop v1.0.0 (Windows, Linux, macOS x64/arm64) on the Fruit Basket site feed and in launcher
 v1.4.0; in the apps, Android v0.6.0 and TestFlight 0.8.0 (build 20261013.0351).
 
 **Summary (2026-10-12, M8):** the speed gate, `scripts/bench-m8.sh` (dist profile, best of two,
@@ -12,14 +12,14 @@ each exit title from power-on to its compat checkpoint on its pinned hash): ever
 the development PC; the slowest, NBA Jam TE's attract, 746 fps, p99 2.09 ms (gate 16.7 ms).
 Per-game status below ("Per game at v1.0").
 
-**Speed: the A18 Pro gate PASSED (2026-10-13, on bc7143f):**
+**Speed: the A18 Pro gate PASSED (2026-10-13, on 1c0e82e):**
 9 of 9 rows, every hash matching. p99: Sonic 2 1.50 ms (title) / 1.49 ms (Emerald Hill), PAL
 1.41, Streets of Rage 2 1.18, Gunstar Heroes 1.35, Phantasy Star IV 1.31, Super Street Fighter II
 1.18, NBA Jam TE 2.55, Vectorman 4.04 ms at 496 fps (the heaviest row). Speed notes: one of the
 two runs each of NBA Jam TE and Vectorman was noisy (a worst frame of 23.9 ms in one run); the
 gate takes the better run's p99, and worst frames are reported, not gated.
 
-**Summary (2026-10-12, M7, closed at fd352fd):** the VDP's ports are timed: a 4-entry write FIFO
+**Summary (2026-10-12, M7, closed at e580dd7):** the VDP's ports are timed: a 4-entry write FIFO
 emptied in the access slots (18/16 a line in active display, 205/167 in blanking), the 68000
 held on a full FIFO, on a read and through a 68000-to-VDP DMA, fill and copy paced by the slots,
 stale FIFO data in the bits CRAM and VSRAM do not store, the status register's FIFO bits and
@@ -47,7 +47,7 @@ cycle and Continues; Sonic 2 is played on the 3-button pad into Emerald Hill. Bo
 reviewed and pinned. Speed (`plum --bench 1800`, `dist`, this workstation): Sonic 2 945 fps (15.8x,
 p99 1.28 ms), Phantasy Star IV 1008 fps, Streets of Rage 2 1096 fps; no sound yet.
 
-**Summary (2026-10-12, M2, accepted at 8d64c13):** Cherry's Z80, copied (cf478f3), passes in Plum as in
+**Summary (2026-10-12, M2, accepted at eac112a):** Cherry's Z80, copied (f0dc448), passes in Plum as in
 Cherry: SingleStepTests/z80 1,604,000 cases and zexdoc/zexall. The VDP renders per scanline
 (planes, window, sprites, priorities, shadow/highlight); hello.md draws its screen; Sonic 2,
 Streets of Rage 2, Gunstar Heroes, Phantasy Star IV and Vectorman run their intros (not reviewed
@@ -69,7 +69,7 @@ reset vectors and reaches its main loop. The picture is the VDP backdrop only un
 
 | Set | Result | Notes |
 |---|---|---|
-| SingleStepTests/m68000 v1, all 127 files | 317,500 / 317,500 (full run, 2026-10-12, b83bf89); CI: 127,000 per push | the gate compares the bus transactions too. The data's README calls TAS and TRAPV unverified on hardware; Plum matches them anyway. TAS's write is dropped on the Genesis bus (`Bus::tas_writes`), which the tests (default bus) do not cover |
+| SingleStepTests/m68000 v1, all 127 files | 317,500 / 317,500 (full run, 2026-10-12, a761fcf); CI: 127,000 per push | the gate compares the bus transactions too. The data's README calls TAS and TRAPV unverified on hardware; Plum matches them anyway. TAS's write is dropped on the Genesis bus (`Bus::tas_writes`), which the tests (default bus) do not cover |
 
 ## Z80 (copied from Cherry)
 
@@ -150,5 +150,4 @@ on the development PC (dist, best of two, p99 over frames 61 on).
 ## Out of scope for v1.0
 
 Sega CD, 32X, the SVP (Virtua Racing) and the Power Base Converter (SMS mode); the J-Cart, the
-lock-on cart, the Team Player and EA 4-Way Play are post-v1.0. Each gets a post-v1.0 report in
-PROGRESS.
+lock-on cart, the Team Player and EA 4-Way Play are post-v1.0.

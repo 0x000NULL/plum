@@ -1,7 +1,7 @@
 # plum-ffi: CORE-ABI v1.3 for the Genesis (approved 2026-10-12, M6)
 
 How Plum (Genesis / Mega Drive, Fruit Basket No. 11, prefix `fb_plum_`) maps onto CORE-ABI as
-frozen in fruit-basket-ios `docs/CORE-ABI.md` (v1.3) and Fig's `..\fig\docs\ffi-v1.3.md`.
+frozen in fruit-basket-ios `docs/CORE-ABI.md` (v1.3) and Fig's `docs/ffi-v1.3.md` (0x000NULL/fig).
 Nothing here adds to the ABI: Plum uses only calls and types that exist. Plum implements all of
 v1.0 and v1.1, none of v1.2 (one screen, no touch, no lid), and of v1.3 only the
 `FB_DISPLAY_ASPECT_4_3` display flag (no disc, card or analog calls: a Genesis has a cartridge
@@ -55,6 +55,6 @@ two cores agree and pins the value.
 
 ## History
 
-- Draft (M6, 2026-10-12, 1c8346d), approved the same day with the golden;
+- Draft (M6, 2026-10-12, 50265fb), approved the same day with the golden;
   it adds nothing to the ABI, so nothing went to the iOS and Android sessions for agreement. A
   per-game 3/6-button override is not needed for v1.0.

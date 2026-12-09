@@ -4,7 +4,7 @@
 //! compares every register, WZ, the IFFs, IM, EI, P, Q, the RAM it lists, the I/O writes and the
 //! T-state count (the length of the case's cycle list).
 //!
-//! Copied from Cherry (cherry-test/tests/singlestep.rs at cf478f3) with the Z80 itself.
+//! Copied from Cherry (cherry-test/tests/singlestep.rs at f0dc448) with the Z80 itself.
 //!
 //! Exclusions (documented, COMPAT "Z80"): the per-T-state bus pins are not compared; the Z80 ticks
 //! whole bus cycles (cpu/z80/mod.rs). Every case of every file runs (1604 files of 1000 cases).
