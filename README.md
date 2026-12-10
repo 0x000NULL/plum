@@ -1,5 +1,13 @@
 # Plum
 
+Plum is a Genesis and Mega Drive emulator for Windows, macOS and Linux, part of Fruit Basket: 14 console emulators and one launcher; no BIOS file needed.
+
+<img src="docs/media/hero.gif" alt="Plum running Sonic the Hedgehog 2" width="480">
+
+[![Download the Fruit Basket launcher](https://img.shields.io/badge/download-Fruit%20Basket%20launcher-c0392b)](https://projects.ethanaldrich.net/fruit-basket/launcher/)
+
+Or download Plum alone: https://projects.ethanaldrich.net/fruit-basket/plum/ · Compatibility list: https://projects.ethanaldrich.net/fruit-basket/plum/compat.txt.html
+
 Fruit Basket No. 11: a from-scratch Genesis / Mega Drive emulator in Rust. Cartridges only
 (`.md`, `.gen`, `.smd`, also inside a `.zip`), with no BIOS ever.
 
