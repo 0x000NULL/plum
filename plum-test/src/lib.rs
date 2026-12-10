@@ -63,7 +63,7 @@ pub fn read_image(path: &Path) -> anyhow::Result<(Vec<u8>, Format)> {
         let mut zip = zip::ZipArchive::new(std::io::BufReader::new(file))?;
         for i in 0..zip.len() {
             let mut entry = zip.by_index(i)?;
-            let inner = entry.name().to_string();
+            let inner = entry.name()?.to_string();
             if entry.is_file() && EXTENSIONS.contains(&ext_of(&inner).as_str()) {
                 let mut bytes = Vec::with_capacity(entry.size() as usize);
                 entry.read_to_end(&mut bytes)?;
