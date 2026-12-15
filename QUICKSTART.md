@@ -2,20 +2,19 @@
 
 Plum is a Genesis / Mega Drive emulator, Fruit Basket No. 11. It has its own library, a pause
 panel, save-state slots, rewind, fast-forward and resume where you left off. It plays cartridge
-images: `.md`, `.gen` and `.smd` (interleaved), also inside a `.zip`. No BIOS file is needed,
-ever.
+images: `.md`, `.gen` and `.smd` (interleaved), also inside a `.zip`. You don't need a BIOS file.
 
 ## Run it
 
-- **Windows**: unzip, then double-click `plum.exe` or run it from a terminal.
-- **macOS** (x64 and arm64): run `tar xzf plum-*.tar.gz`, then `./plum`.
+- Windows: unzip, then double-click `plum.exe` or run it from a terminal.
+- macOS (x64 and arm64): run `tar xzf plum-*.tar.gz`, then `./plum`.
   - The binary isn't notarised, so the first launch may need *System Settings › Privacy &
     Security › Open Anyway*.
-- **Linux**: run `tar xzf plum-*.tar.gz`, then `./plum`. It needs ALSA (`libasound2`) and an X11
-  or XWayland display.
+- Linux: run `tar xzf plum-*.tar.gz`, then `./plum`. It needs ALSA (`libasound2`) and an X11 or
+  XWayland display.
 
-With no arguments the **library** opens. Add your game folder in *Settings › System*, or give it
-on the command line:
+If you run it with no arguments, the library opens. Add your game folder in *Settings › System*,
+or give it on the command line:
 
 ```
 plum --library "D:\Games\Genesis"
@@ -47,15 +46,15 @@ Esc pause, Tab fast-forward, Backspace (held) rewind, N frame step (paused), F5 
 load state, F2 the states screen, F6 write the battery save now, F4 reset, F11 full screen, F12
 screenshot. On a gamepad, Guide (or Mode + Start held for a second) pauses.
 
-Plum plugs in a 6-button pad when the cart supports one (its header says so: Super Street
-Fighter II does), else the 3-button pad, which some older games need.
+Plum plugs in a 6-button pad when the cart's header says it supports one (Super Street Fighter II
+does). Otherwise it plugs in the 3-button pad, which some older games need.
 
 ## Files
 
 A cart's battery save (or EEPROM) is `<data dir>/plum/saves/<game>.srm` (`%APPDATA%\plum\saves`
-on Windows); nothing is written beside the carts but the save states. Save states sit beside the
-cart as `<game>.s<N>.state`, each with a picture; slot 9 is the resume point. A save state never
-rolls the battery save back.
+on Windows). Nothing is written next to the carts except the save states. Save states go next to
+the cart as `<game>.s<N>.state`, each with a picture. Slot 9 is the resume point. A save state
+never rolls the battery save back.
 
 ## What runs
 
