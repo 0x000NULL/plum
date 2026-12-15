@@ -8,14 +8,15 @@ Plum is a Genesis and Mega Drive emulator for Windows, macOS and Linux, part of 
 
 Or download Plum alone: https://projects.ethanaldrich.net/fruit-basket/plum/ · Compatibility list: https://projects.ethanaldrich.net/fruit-basket/plum/compat.txt.html
 
-Fruit Basket No. 11: a from-scratch Genesis / Mega Drive emulator in Rust. Cartridges only
-(`.md`, `.gen`, `.smd`, also inside a `.zip`), with no BIOS ever.
+Plum is Fruit Basket No. 11. It's a from-scratch Genesis / Mega Drive emulator in Rust. It only plays cartridges
+(`.md`, `.gen`, `.smd`, also inside a `.zip`) and it never uses a BIOS.
 
-**v1.0.0 is released** (2026-10-13): desktop v1.0.0 (Windows, Linux, macOS x64/arm64) on the
-Fruit Basket site feed and in launcher v1.4.0; in the apps, Android v0.6.0 and TestFlight 0.8.0
-(build 20261013.0351). See `CHANGELOG.md`, `QUICKSTART.md` (keys, files, running it) and
-`CONTRIBUTING.md` (building, testing and the project's rules). Compatibility is in
-`docs/COMPAT.md`, and the sources Plum is written from are in `docs/CLEAN-ROOM.md`.
+v1.0.0 came out on 2026-10-13. The desktop build (Windows, Linux, macOS x64/arm64) is on the Fruit Basket site feed
+and in launcher v1.4.0. In the apps it's in Android v0.6.0 and TestFlight 0.8.0 (build 20261013.0351).
+
+`QUICKSTART.md` has the keys, the files it opens and how to run it. `CHANGELOG.md` has what changed, and
+`CONTRIBUTING.md` has building, testing and the project's rules. Compatibility is in `docs/COMPAT.md`, and the
+sources Plum is written from are in `docs/CLEAN-ROOM.md`.
 
 ```
 cargo run --release -p plum-frontend -- --headless --frames 60 --dump out.png <cart.md>
