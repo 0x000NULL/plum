@@ -21,4 +21,4 @@ Test data
 ---------
 The test ROMs in tests/roms/ are Plum's own (MIT). Third-party test data is downloaded by
 scripts/fetch-tests.* at pinned versions and is never committed; its sources and licences are
-listed in docs/CLEAN-ROOM.md.
+listed in docs/SOURCES.md.

@@ -16,7 +16,7 @@ and in launcher v1.4.0. In the apps it's in Android v0.6.0 and TestFlight 0.8.0 
 
 `QUICKSTART.md` has the keys, the files it opens and how to run it. `CHANGELOG.md` has what changed, and
 `CONTRIBUTING.md` has building, testing and the project's rules. Compatibility is in `docs/COMPAT.md`, and the
-sources Plum is written from are in `docs/CLEAN-ROOM.md`.
+sources Plum is written from are in `docs/SOURCES.md`.
 
 ```
 cargo run --release -p plum-frontend -- --headless --frames 60 --dump out.png <cart.md>

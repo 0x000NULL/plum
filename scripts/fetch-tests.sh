@@ -13,7 +13,7 @@
 #   http: the site's certificate has expired; the pin is the check.
 # - r57shell's vdp_tests.bin (FLEMTEAM 2013; no licence stated), from his site, SHA-256 checked,
 #   into <tests dir>/md/vdp_tests.bin (M7).
-# The Z80 sets come with the Z80 copied from Cherry (docs/CLEAN-ROOM.md).
+# The Z80 sets come with the Z80 copied from Cherry (docs/SOURCES.md).
 set -eu
 DIR="$1"
 mkdir -p "$DIR"

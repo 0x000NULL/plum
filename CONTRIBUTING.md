@@ -3,12 +3,12 @@
 Plum is a from-scratch, cycle-accurate Genesis / Mega Drive emulator in Rust, Fruit Basket No. 11.
 The other fruits share its layout. Fig and Pear were the templates for the workspace, the test
 harness, CI, the docs, releases and the FFI, and Cherry (Master System / Game Gear) supplies the
-Z80. `docs/COMPAT.md` lists every test ROM and title with its result, and `docs/CLEAN-ROOM.md`
+Z80. `docs/COMPAT.md` lists every test ROM and title with its result, and `docs/SOURCES.md`
 records the sources, crates, tools and exposures.
 
 ## Ground rules
 
-- Plum is clean-room. It's written from the Motorola 68000 manuals, Sega's Genesis manuals,
+- Plum is written from the Motorola 68000 manuals, Sega's Genesis manuals,
   Charles MacDonald's VDP document, Plutiedev / SpritesMind hardware write-ups, the YM2612 manual
   and published hardware research, the SN76489 datasheet, test-ROM sources and the 68000
   SingleStepTests data only. The source of Genesis Plus GX, BlastEm, Exodus, Gens/Kega, PicoDrive,
@@ -24,7 +24,7 @@ records the sources, crates, tools and exposures.
   Player / 4-Way Play come after v1.0.
 - The CPUs are shared by copy. `plum-core/src/cpu/m68k/` is self-contained (no `crate::` uses,
   only the `Bus` trait), because Durian copies it. The Z80 is copied from Cherry's `cpu/z80` and
-  recorded in `docs/CLEAN-ROOM.md`. The YM2612's OPN FM core (operators, envelopes with SSG-EG,
+  recorded in `docs/SOURCES.md`. The YM2612's OPN FM core (operators, envelopes with SSG-EG,
   LFO, detune, the 8 algorithms) is its own self-contained module behind a small
   register-write/clock/output interface. The DAC, CSM/ch3 wiring, timers/busy and the Model 1
   output stay outside it.

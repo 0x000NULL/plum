@@ -1,4 +1,4 @@
-# Clean-room record
+# Sources
 
 Plum is written from documentation, hardware descriptions and test data only. It never copies
 emulator source, and it never uses a Sega BIOS or boot ROM: TMSS is not emulated as a boot ROM

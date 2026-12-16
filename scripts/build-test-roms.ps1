@@ -6,7 +6,7 @@
 
   The assembler is vasm 2.0f (m68k, Motorola syntax), built from its source release and cached in
   $PLUM_TESTS_DIR/vasm. vasm's licence allows non-commercial use; it is used only to build the
-  ROMs, which are Plum's own (docs/CLEAN-ROOM.md). Needs gcc and make (or mingw32-make) on PATH.
+  ROMs, which are Plum's own (docs/SOURCES.md). Needs gcc and make (or mingw32-make) on PATH.
   The upstream tarball is not versioned: if its checksum changes, check the new release and
   update the pin.
 
