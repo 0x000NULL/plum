@@ -5,6 +5,10 @@ emulator source, and it never uses a Sega BIOS or boot ROM: TMSS is not emulated
 (the register at $A14000 is accepted), and no frontend or test ever asks the player for a BIOS
 file.
 
+Most of the code is written by an AI coding agent. The lists below are the rules it worked
+under: what it could open and what it could not. They cover what was read while the code was
+written. What a model saw in training can't be checked the same way.
+
 This file records every source Plum uses, every third-party crate and tool and its licence, and
 every known exposure to emulator source.
 
