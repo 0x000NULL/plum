@@ -1,47 +1,61 @@
 # Contributing to Plum
 
-Plum is a from-scratch, cycle-accurate Genesis / Mega Drive emulator in Rust, Fruit Basket No. 11.
-The other fruits share its layout. Fig and Pear were the templates for the workspace, the test
-harness, CI, the docs, releases and the FFI, and Cherry (Master System / Game Gear) supplies the
-Z80. `docs/COMPAT.md` lists every test ROM and title with its result, and `docs/SOURCES.md`
-records the sources, crates, tools and exposures.
+Plum is a cycle-accurate Genesis / Mega Drive emulator in Rust, Fruit Basket No. 11. It's written
+from scratch. The other fruits share its layout. Fig and Pear were the templates for the workspace,
+the test harness and CI. The same goes for the docs, releases and the FFI. Cherry (Master System /
+Game Gear) supplies the Z80. `docs/COMPAT.md` lists every test ROM and title with its result.
+`docs/SOURCES.md` records the sources, crates, tools and exposures.
 
 ## Ground rules
 
-- Plum is written from the Motorola 68000 manuals, Sega's Genesis manuals,
-  Charles MacDonald's VDP document, Plutiedev / SpritesMind hardware write-ups, the YM2612 manual
-  and published hardware research, the SN76489 datasheet, test-ROM sources and the 68000
-  SingleStepTests data only. The source of Genesis Plus GX, BlastEm, Exodus, Gens/Kega, PicoDrive,
-  MAME (megadriv and its 68000), ares, Mednafen, clownmdemu, Musashi/FAME/Cyclone/Moira or any
-  other 68000 core, and of Nuked-OPN2, ymfm or any other YM2612 emulator, is off-limits. That
-  means no source and no diffs. I can't accept a contribution that's derived from one of them.
+- Plum is written from these sources only:
+  - the Motorola 68000 manuals
+  - Sega's Genesis manuals
+  - Charles MacDonald's VDP document
+  - Plutiedev / SpritesMind hardware write-ups
+  - the YM2612 manual and published hardware research
+  - the SN76489 datasheet
+  - test-ROM sources
+  - the 68000 SingleStepTests data
+- These are off-limits. That means no source and no diffs:
+  - Genesis Plus GX, BlastEm, Exodus, Gens/Kega, PicoDrive
+  - MAME (megadriv and its 68000), ares, Mednafen, clownmdemu
+  - Musashi/FAME/Cyclone/Moira or any other 68000 core
+  - Nuked-OPN2, ymfm or any other YM2612 emulator
+
+  I can't accept a contribution that's derived from one of them.
 - There's no BIOS and there won't be one. TMSS's register is accepted, but it's never run as a
   boot ROM.
-- Carts only: `.md`, `.gen`, `.smd` (interleaved images are de-interleaved on load), also inside a
-  `.zip`. `.bin` is not claimed (other fruits own it). The region comes from the header, with an
+- Carts only: `.md`, `.gen` and `.smd`, also inside a `.zip`. Interleaved images are
+  de-interleaved on load. `.bin` is not claimed (other fruits own it). The region comes from the header, with an
   override.
 - Out of scope for v1.0: Sega CD, 32X, SVP, the Power Base Converter. The J-Cart, lock-on and Team
   Player / 4-Way Play come after v1.0.
-- The CPUs are shared by copy. `plum-core/src/cpu/m68k/` is self-contained (no `crate::` uses,
-  only the `Bus` trait), because Durian copies it. The Z80 is copied from Cherry's `cpu/z80` and
-  recorded in `docs/SOURCES.md`. The YM2612's OPN FM core (operators, envelopes with SSG-EG,
-  LFO, detune, the 8 algorithms) is its own self-contained module behind a small
-  register-write/clock/output interface. The DAC, CSM/ch3 wiring, timers/busy and the Model 1
-  output stay outside it.
+- The CPUs are shared by copy. `plum-core/src/cpu/m68k/` is self-contained, because Durian
+  copies it. It has no `crate::` uses, only the `Bus` trait. The Z80 is copied from Cherry's
+  `cpu/z80` and recorded in `docs/SOURCES.md`. The YM2612's OPN FM core is its own self-contained
+  module. It covers operators, envelopes with SSG-EG, LFO, detune and the 8 algorithms. It sits
+  behind a small register-write/clock/output interface. The DAC, CSM/ch3 wiring, timers/busy and
+  the Model 1 output stay outside it.
 - No per-game hacks without a documented justification in `docs/COMPAT.md`.
 - A milestone is done only when its gate passes headless through `cargo test`. Don't weaken, skip
   or special-case a test.
-- Goldens are pinned only after a contact sheet of the PNGs has been reviewed.
-- Carts are never committed. `PLUM_TESTS_DIR` holds the test data (`scripts/fetch-tests.*`);
-  `PLUM_ROMS` points at your own copies of the titles in `docs/COMPAT.md` (sha1s in a `MANIFEST`
-  beside them). Plum only reads them and never writes next to them. Tests that need them are
-  skipped when the variable isn't set.
-- Read `docs/branding/README.txt` before touching any UI, README, icon, window title or about
-  screen: Paper/Ink/Seed chrome, the 16x16 plum sprite at whole-number scales only (never
-  smoothed), the Archivo ExtraBold wordmark, Silkscreen at multiples of 8 px over a game, the mark
-  only where no game is. The names and marks are not MIT-licensed (see `NOTICE`).
+- Review a contact sheet of the PNGs before you pin a golden.
+- Carts are never committed. `PLUM_TESTS_DIR` holds the test data (`scripts/fetch-tests.*`).
+  `PLUM_ROMS` points at your own copies of the titles in `docs/COMPAT.md`. Their sha1s go in a
+  `MANIFEST` beside them. Plum only reads them and never writes next to them. Tests that need them
+  are skipped when the variable isn't set.
+- Read `docs/branding/README.txt` before you touch any UI, README, icon, window title or about
+  screen. In short:
+  - Paper/Ink/Seed chrome
+  - the 16x16 plum sprite at whole-number scales only (never smoothed)
+  - the Archivo ExtraBold wordmark
+  - Silkscreen at multiples of 8 px over a game
+  - the mark only where no game is
+
+  The names and marks are not MIT-licensed (see `NOTICE`).
 - Mobile is the long-term target. iOS doesn't allow a JIT, so the interpreter is the engine there.
-  Keep the 68000 decode table-driven (`decode.rs`, built at compile time) and the VDP and bus
+  Keep the 68000 decode table-driven (`decode.rs`, built at compile time). Keep the VDP and bus
   allocation-free. The speed gate on an Apple A18 Pro: 68000 + Z80 + VDP + YM2612 in 16.7 ms p99.
 - Commits are signed. A change that causes a regression doesn't go in.
 
@@ -136,15 +150,18 @@ builds need the ALSA and udev headers (`libasound2-dev libudev-dev`).
 
 ## Shared docs
 
-The fruit-basket repository's `docs/` (ECOSYSTEM, LAUNCHER-CONTRACT, RELEASING, DEPS) cover
-re-pins, releases and launcher flags. CORE-ABI is defined in the fruit-basket-ios repository's
-`docs/CORE-ABI.md`; Fig's v1.3 mapping is in the fig repository's `docs/ffi-v1.3.md`.
+The fruit-basket repository's `docs/` cover re-pins, releases and launcher flags. Those are
+ECOSYSTEM, LAUNCHER-CONTRACT, RELEASING and DEPS. CORE-ABI is defined in the fruit-basket-ios
+repository's `docs/CORE-ABI.md`. Fig's v1.3 mapping is in the fig repository's `docs/ffi-v1.3.md`.
 
 ## CI
 
-`.github/workflows/ci.yml` runs on GitHub-hosted runners on every push and pull request. It
-fetches the test data (cached between runs), runs `cargo test --workspace` with
-`PLUM_TESTS_REQUIRED=1`, builds plum-ffi for aarch64-apple-ios(-sim) and checks it for
-aarch64-linux-android. It does not build tests/roms: the ROMs are committed and
-`own_roms_are_current` checks bin/MANIFEST. `release.yml` runs the tests, then builds the four
-player packages; only a `v*` tag publishes a release.
+`.github/workflows/ci.yml` runs on GitHub-hosted runners on every push and pull request. It:
+
+- fetches the test data (cached between runs)
+- runs `cargo test --workspace` with `PLUM_TESTS_REQUIRED=1`
+- builds plum-ffi for aarch64-apple-ios(-sim) and checks it for aarch64-linux-android
+
+It does not build tests/roms. The ROMs are committed, and `own_roms_are_current` checks
+bin/MANIFEST. `release.yml` runs the tests, then builds the four player packages. Only a `v*` tag
+publishes a release.
